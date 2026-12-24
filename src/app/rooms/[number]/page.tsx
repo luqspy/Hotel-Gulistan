@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { Page } from "@/components/site";
 import { StayForm } from "@/components/stay-form";
 import { getDb } from "@/db";
+import { beddingRequest } from "@/lib/bedding";
 import { findRoom, isFree } from "@/lib/bookings";
 import { formatDate, nightsBetween, today } from "@/lib/dates";
 import { plural, rupees } from "@/lib/format";
@@ -60,6 +61,7 @@ export default async function RoomPage({ params, searchParams }: PageProps<"/roo
               <button className="btn-plain" name="plan" value="advance">Reserve now</button>
             </StayForm>
           </div>
+          <p className="mt-4">More than {plural(room.maxGuests, "guest")}? <a className="link" href={beddingRequest(room, valid && stay.guests > room.maxGuests ? stay : undefined)}>Ask us for extra bedding</a> before you book.</p>
           <p className="mt-4">Book now means you pay in full. Reserve now means you pay {ADVANCE_PERCENT}% today and the rest later.</p>
         </section>
       </div>

@@ -4,6 +4,7 @@ import { ADVANCE_PERCENT } from "@/lib/pricing";
 
 const answers = [
   ["When should I arrive?", `Before ${hotel.latestArrival}. If you're running late, call reception.`],
+  ["More than two people?", "Every room sleeps two. For more, ask reception before you book and we'll provide extra bedding."],
   ["Is breakfast included?", "Ask reception before you book."],
   ["Is there hot water?", "The bathrooms have their own water heaters."],
   ["How do I pay?", `Online, by UPI, card or netbanking. Pay in full when you book, or pay ${ADVANCE_PERCENT}% to reserve and the rest later. Taxes are already in the price.`],

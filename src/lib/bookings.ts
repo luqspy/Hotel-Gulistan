@@ -117,7 +117,7 @@ export function createWebBooking(db: Db, input: WebBooking, now = new Date()) {
     db.transaction(async (tx) => {
       const room = await claimRoom(tx, input, now);
       if (!room.active) throw new BookingError("That room can't be booked online right now.");
-      if (input.guests > room.maxGuests) throw new BookingError(`This room sleeps up to ${room.maxGuests}. Choose another room or call reception.`);
+      if (input.guests > room.maxGuests) throw new BookingError(`This room sleeps up to ${room.maxGuests}. For more guests, ask reception for extra bedding.`);
 
       const email = input.email.toLowerCase();
       const [customer] = await tx.insert(customers).values({ email })

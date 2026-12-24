@@ -62,7 +62,7 @@ export const policies: Record<string, Policy> = {
       ["Paying", "Online payments go through Razorpay, by UPI, card or netbanking. We don't see or keep your card details, and we don't set up repeat payments."],
       ["When a booking is confirmed", `We hold your room for ${HOLD_MINUTES} minutes while you pay. The booking is confirmed once your payment or advance has been checked and you see a booking reference marked as booked or reserved. We email your confirmation too.`],
       ["Dates", `Online, you can book up to ${MAX_NIGHTS} nights at a time and up to ${MAX_DAYS_AHEAD} days ahead. For anything longer, call reception.`],
-      ["Your room", "You book a particular room by its number. Each room shows how many guests it sleeps."],
+      ["Your room", "You book a particular room by its number. Each room shows how many guests it sleeps. For more guests than that, ask reception before you book, and we provide extra bedding."],
       ["Coupons", "Use one coupon for each booking. A coupon can have an end date, a lowest price or a limit on how often it is used."],
       ["Arriving", `Please arrive before ${hotel.latestArrival}. If you will be later, call reception on ${phones}.`],
     ],

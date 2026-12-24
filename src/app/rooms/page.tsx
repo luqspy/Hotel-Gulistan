@@ -5,6 +5,7 @@ import { GoodToKnow } from "@/components/good-to-know";
 import { Page } from "@/components/site";
 import { StayForm } from "@/components/stay-form";
 import { getDb } from "@/db";
+import { beddingRequest } from "@/lib/bedding";
 import { freeRooms, listRooms } from "@/lib/bookings";
 import { formatDate, nightsBetween, today } from "@/lib/dates";
 import { plural, rupees } from "@/lib/format";
@@ -19,7 +20,8 @@ export default async function Rooms({ searchParams }: PageProps<"/rooms">) {
   const { stay, asked, problem } = readStay(await searchParams);
   const db = await getDb();
   const searched = asked && !problem;
-  const rooms = searched ? (await freeRooms(db, stay)).filter((r) => stay.guests <= r.maxGuests) : await listRooms(db);
+  const rooms = searched ? await freeRooms(db, stay) : await listRooms(db);
+  const needsBedding = searched && rooms.some((r) => stay.guests > r.maxGuests);
   const nights = searched ? nightsBetween(stay.checkIn, stay.checkOut) : 0;
 
   return (
@@ -41,7 +43,9 @@ export default async function Rooms({ searchParams }: PageProps<"/rooms">) {
         </h2>
         <p className="mt-2 max-w-2xl">
           {searched && !rooms.length
-            ? <>No room for {plural(stay.guests, "guest")} is free on every night. Try other dates, book two rooms separately, or call <a className="link" href={hotel.phones[0].href}>{hotel.phones[0].label}</a>.</>
+            ? <>No room is free on every night. Try other dates or call <a className="link" href={hotel.phones[0].href}>{hotel.phones[0].label}</a>.</>
+            : needsBedding
+            ? <>For {plural(stay.guests, "guest")}, ask us for extra bedding before you book, or book more than one room.</>
             : <>Book now and pay in full, or reserve with {ADVANCE_PERCENT}% and pay the rest later.</>}
         </p>
         <ul className="mt-6 divide-y divide-line">
@@ -63,8 +67,14 @@ export default async function Rooms({ searchParams }: PageProps<"/rooms">) {
                   <p className="text-muted">{searched ? `${rupees(priceStay(room.pricePaise, stay).totalPaise)} for ${plural(nights, "night")}, taxes included` : "Taxes included"}</p>
                   <p className={`mt-1 font-semibold ${searched ? "text-leaf" : "text-muted"}`}>{searched ? "Free on your dates" : "Choose dates to see if it’s free"}</p>
                   <div className="mt-4 flex gap-3 md:justify-end">
-                    <Link className="btn" href={checkout("full")}>Book now<span className="sr-only">, room {room.number}</span></Link>
-                    <Link className="btn-plain" href={checkout("advance")}>Reserve now<span className="sr-only">, room {room.number}</span></Link>
+                    {searched && stay.guests > room.maxGuests ? (
+                      <a className="btn" href={beddingRequest(room, stay)}>Ask for extra bedding<span className="sr-only"> in room {room.number}, on WhatsApp</span></a>
+                    ) : (
+                      <>
+                        <Link className="btn" href={checkout("full")}>Book now<span className="sr-only">, room {room.number}</span></Link>
+                        <Link className="btn-plain" href={checkout("advance")}>Reserve now<span className="sr-only">, room {room.number}</span></Link>
+                      </>
+                    )}
                   </div>
                 </div>
               </li>
