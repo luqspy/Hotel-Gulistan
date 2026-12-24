@@ -59,7 +59,7 @@ export function Checkout({ room, stay, startPlan, startPrice, payable }: Props) 
     setBusy("booking");
     setError("");
     const { result, error } = await send("/api/bookings", { ...form, ...stay, roomId: room.id, plan, couponCode: applied || undefined, expectedPaise: price.totalPaise });
-    if (result) return go(`/booking/${result.token}`);
+    if (result) return go(`/booking/${result.token}`, undefined, true);
     setError(error!);
     setBusy("");
   }

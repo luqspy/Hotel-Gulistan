@@ -10,7 +10,8 @@ const CRACK = 0.2; // seconds
 const FALL = 0.4;
 const GIVE_UP_MS = 6000; // a very slow page: put the old one back, still usable
 
-type Go = (href: string, from?: Point) => void;
+/** `always` is for steps that must not be lost, like opening a new booking: it cuts short an effect that is still playing. */
+type Go = (href: string, from?: Point, always?: boolean) => void;
 const GoContext = createContext<Go>(() => {});
 /** Opens another page of this site with the glass effect. The page starts loading at once; only the picture waits. */
 export const useGlass = () => use(GoContext);
@@ -113,9 +114,14 @@ export function Glass({ children }: { children: React.ReactNode }) {
   const [loading, start] = useTransition();
   const active = useRef<ReturnType<typeof crackedCopy> | null>(null);
 
-  const go = useCallback<Go>((href, from) => {
-    if (active.current) return; // One at a time.
-    try { active.current = crackedCopy(from ?? [innerWidth / 2, innerHeight / 2]); } catch { /* The effect is optional; the page change is not. */ }
+  const go = useCallback<Go>((href, from, always) => {
+    if (active.current && !always) return; // One at a time.
+    if (active.current) {
+      active.current.glass.remove();
+      active.current = null;
+    } else {
+      try { active.current = crackedCopy(from ?? [innerWidth / 2, innerHeight / 2]); } catch { /* The effect is optional; the page change is not. */ }
+    }
     start(() => router.push(href));
   }, [router]);
 

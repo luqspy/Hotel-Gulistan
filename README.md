@@ -60,6 +60,25 @@ Checks: `npm test`, `npm run lint`, `npm run typecheck`, `npm run build`.
    the legal name, an email address and the grievance officer that India's e-commerce rules ask for.
    Have someone who knows Indian law check the pages.
 
+### Before you tell guests about it
+
+- [ ] Backups are on for the live database, and you have restored one once to check that it works. Bookings and payments
+      exist nowhere else. Your database provider's plan decides how far back you can go.
+- [ ] With Razorpay test keys on the live address: pay in full, reserve with 30% and pay the rest, close the payment
+      window, let a payment fail, and cancel with a refund. Check the emails, PDFs and staff pages each time.
+- [ ] In Razorpay's dashboard, the webhook shows successful deliveries for those payments.
+- [ ] The confirmation email arrives in Gmail and isn't in spam, and replies reach reception.
+- [ ] `http://` addresses go to `https://`. Vercel does this itself; another host may need it switched on.
+- [ ] On a host other than Vercel, its proxy sets `X-Forwarded-For` itself. The limits on repeated tries rely on it.
+- [ ] Sample rooms and test bookings are not in the live database, and the prices are right.
+- [ ] The policy pages and `business` in `src/lib/hotel.ts` are complete and have been checked.
+- [ ] The site works on a real iPhone and a real Android phone.
+- [ ] Two people have owner accounts.
+- [ ] Live Razorpay keys and the live webhook secret have replaced the test ones, and one small real payment and refund worked.
+
+`next.config.ts` lists the only other sites that pages may load from: Razorpay, and Google when there is a map key.
+Anything added later, such as visitor statistics, must be added there too.
+
 ## How booking works
 
 - Each room is one row, and a booking is for one room. Postgres itself refuses two held or confirmed bookings

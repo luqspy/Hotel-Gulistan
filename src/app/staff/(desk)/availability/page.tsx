@@ -25,7 +25,7 @@ export default async function Availability({ searchParams }: PageProps<"/staff/a
         <table className="w-full min-w-[64rem] table-fixed border-collapse text-sm">
           <thead><tr>
             <th scope="col" className="sticky left-0 z-10 w-24 bg-ivory p-2 text-left">Room</th>
-            {dates.map((d) => <th key={d} scope="col" className={`p-2 text-left font-semibold ${d === today() ? "bg-gold/50" : ""}`}><span className="block font-normal text-muted">{short(d, { weekday: "short" })}</span>{short(d, { day: "numeric", month: "short" })}</th>)}
+            {dates.map((d) => <th key={d} scope="col" className={`p-2 text-left font-semibold ${d === today() ? "bg-gold/50" : ""}`}><span className={`block font-normal ${d === today() ? "" : "text-muted"}`}>{short(d, { weekday: "short" })}</span>{short(d, { day: "numeric", month: "short" })}</th>)}
           </tr></thead>
           <tbody>
             {rooms.map(({ room, nights }) => (
