@@ -1,5 +1,6 @@
 // Makes web-sized copies of the photos the site uses. Re-encoding also strips
 // the camera's metadata, including GPS position. Run with: npm run photos
+import { mkdir, readdir } from "node:fs/promises";
 import sharp from "sharp";
 
 // crop: left, top, width, height as fractions of the upright photo.
@@ -41,6 +42,25 @@ await Promise.all(
   }),
 );
 console.log(`${Object.keys(photos).length} photos written`);
+
+// The room photos, named SERIAL_TYPE or SERIAL_TYPE_COMPONENT (K kitchen, B bathroom).
+// blur: the corners of a mirror area that shows the photographer, as fractions of the photo.
+const blur = { "1_DELUXE_B": [[0.221, 0.318], [0.322, 0.304], [0.352, 0.532], [0.285, 0.557]] };
+await mkdir("src/assets/rooms", { recursive: true });
+const rooms = (await readdir("Room").catch(() => [])).filter((f) => f.endsWith(".jpg"));
+await Promise.all(rooms.map(async (file) => {
+  const { data: photo, info } = await sharp(`Room/${file}`).rotate().toBuffer({ resolveWithObject: true });
+  let data = photo;
+  const area = blur[file.replace(".jpg", "")];
+  if (area) {
+    const points = area.map(([x, y]) => `${x * info.width},${y * info.height}`).join(" ");
+    const mask = Buffer.from(`<svg width="${info.width}" height="${info.height}"><filter id="f"><feGaussianBlur stdDeviation="2"/></filter><polygon points="${points}" filter="url(#f)"/></svg>`);
+    const patch = await sharp(data).blur(24).ensureAlpha().composite([{ input: mask, blend: "dest-in" }]).png().toBuffer();
+    data = await sharp(data).composite([{ input: patch }]).toBuffer();
+  }
+  await sharp(data).resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 78, mozjpeg: true }).toFile(`src/assets/rooms/${file.toLowerCase()}`);
+}));
+console.log(`${rooms.length} room photos written`);
 
 await sharp("photos-original/hotel-exterior-1.jpg")
   .rotate()

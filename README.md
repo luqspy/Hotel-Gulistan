@@ -26,7 +26,8 @@ Copy `.env.example` to `.env.local` first if you don't have one, and fill in
 `STAFF_PASSWORD`. You need Node 24.7 or newer. Nothing else is needed: without other keys, the site uses a local database in `.data/`,
 and saves emails and their PDFs as files in `.data/outbox/`. Nothing can be paid until you add
 Razorpay test keys (`rzp_test_...`), which are free and move no real money. It starts with three sample rooms, S1 to S3, which are never
-added to a live database. The local database is `.data/db/`.
+added to a live database. The local database is `.data/db/`. To use the hotel's own rooms instead, stop the site
+and run `npm run db:rooms`. Their photos come from `Room/`, through `npm run photos`; that folder is kept out of Git.
 
 Checks: `npm test`, `npm run lint`, `npm run typecheck`, `npm run build`.
 
@@ -54,8 +55,8 @@ Checks: `npm test`, `npm run lint`, `npm run typecheck`, `npm run build`.
 4. **Hosting.** Import the repository on Vercel, or any host that runs Node, and set every variable in
    `.env.example` except `LOCAL_DEMO`.
 5. **Owner and rooms.** Open `/staff/login` straight after launch and create the owner account with `STAFF_PASSWORD`.
-   Then sign in, open Rooms and prices, and add each real room. A new live database has none,
-   so nothing can be booked until you do.
+   A new live database has no rooms, so nothing can be booked yet. With `DATABASE_URL` set, run `npm run db:rooms` to add
+   the rooms listed in `scripts/rooms.ts`, then check their numbers, guests and prices under Rooms and prices.
 6. **Map.** Create a Google Maps key, limit it to your domain and the Maps JavaScript API, and set
    `NEXT_PUBLIC_GOOGLE_MAPS_KEY` before building. Without it the home page shows directions only.
 7. **Policies.** Read `src/lib/policies.ts` and correct anything that isn't your policy. Fill in `business` in `src/lib/hotel.ts`:
