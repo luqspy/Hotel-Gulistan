@@ -22,18 +22,19 @@ export function Menu() {
 
   return (
     <div className="lg:hidden">
-      <button ref={button} className="tap px-[20px] font-semibold" aria-expanded={open} aria-controls="menu" onClick={() => setOpen(!open)}>
+      <button ref={button} className="tap px-5 font-semibold" aria-expanded={open} aria-controls="menu" onClick={() => setOpen(!open)}>
         {open ? "Close" : "Menu"}
       </button>
-      <nav id="menu" aria-label="Main" hidden={!open} className="absolute inset-x-0 top-full max-h-[calc(100dvh-4.5rem)] overflow-y-auto bg-ink px-[20px] py-6 text-white">
+      <nav id="menu" aria-label="Main" hidden={!open} className="absolute inset-x-0 top-full max-h-[calc(100dvh-4.5rem)] overflow-y-auto bg-ink px-5 py-6 text-white">
         <ul>
           {links.map((l) => (
-            <li key={l.href}><Link href={l.href} onClick={() => setOpen(false)} className="block py-3 font-display text-2xl font-bold hover:text-butter">{l.label}</Link></li>
+            <li key={l.href}><Link href={l.href} onClick={() => setOpen(false)} className="block py-3 font-display text-2xl font-semibold hover:text-butter">{l.label}</Link></li>
           ))}
         </ul>
         <div className="mt-5 flex flex-wrap gap-x-8">
           {hotel.phones.map((p) => <a key={p.href} href={p.href} className="tap">{p.label}</a>)}
           <a href={hotel.whatsapp} className="tap">WhatsApp</a>
+          <Link href="/account" className="tap" onClick={() => setOpen(false)}>My bookings</Link>
         </div>
       </nav>
     </div>

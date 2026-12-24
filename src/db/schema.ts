@@ -1,18 +1,60 @@
-import { boolean, date, index, integer, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { boolean, check, date, index, integer, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 
 const at = (name: string) => timestamp(name, { withTimezone: true });
 
-export const roomTypes = pgTable("room_types", {
-  id: text().primaryKey(),
-  name: text().notNull(),
-  pricePaise: integer("price_paise").notNull(),
-  /** How many rooms of this type can be sold online each night. */
-  inventory: integer().notNull(),
-  maxGuests: integer("max_guests").notNull(),
-  active: boolean().notNull().default(true),
-  sort: integer().notNull().default(0),
+/** One row for each real room in the hotel. */
+export const rooms = pgTable(
+  "rooms",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    /** The number on the door. Also the room's web address, /rooms/<number>. */
+    number: text().notNull().unique(),
+    name: text().notNull(),
+    description: text().notNull().default(""),
+    facilities: text().array().notNull().default(sql`'{}'::text[]`),
+    pricePaise: integer("price_paise").notNull(),
+    maxGuests: integer("max_guests").notNull(),
+    /** A key of photoSets in src/lib/rooms.ts. */
+    photoSet: text("photo_set"),
+    active: boolean().notNull().default(true),
+    sort: integer().notNull().default(0),
+  },
+  (t) => [check("rooms_price", sql`${t.pricePaise} > 0`), check("rooms_guests", sql`${t.maxGuests} > 0`)],
+);
+
+export const customers = pgTable("customers", {
+  id: uuid().primaryKey().defaultRandom(),
+  /** Always lower case. */
+  email: text().notNull().unique(),
+  createdAt: at("created_at").notNull().defaultNow(),
 });
 
+export const coupons = pgTable(
+  "coupons",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    /** Always upper case. */
+    code: text().notNull().unique(),
+    kind: text({ enum: ["percent", "fixed"] }).notNull(),
+    /** Whole percent, or paise for a fixed amount. */
+    value: integer().notNull(),
+    minPaise: integer("min_paise").notNull().default(0),
+    maxDiscountPaise: integer("max_discount_paise"),
+    /** The last day it works, by the date in Srinagar. */
+    expiresOn: date("expires_on"),
+    usageLimit: integer("usage_limit"),
+    perCustomerLimit: integer("per_customer_limit"),
+    active: boolean().notNull().default(true),
+    createdAt: at("created_at").notNull().defaultNow(),
+  },
+  (t) => [check("coupons_value", sql`${t.value} > 0 and (${t.kind} <> 'percent' or ${t.value} <= 100)`)],
+);
+
+/**
+ * The migration `no_overlap` adds a rule Drizzle can't describe: Postgres itself refuses a
+ * second held or confirmed booking for the same room on any of the same nights.
+ */
 export const bookings = pgTable(
   "bookings",
   {
@@ -20,31 +62,75 @@ export const bookings = pgTable(
     /** Unguessable; the guest's private link is /booking/<token>. */
     token: text().notNull().unique(),
     reference: text().notNull().unique(),
-    roomTypeId: text("room_type_id").notNull().references(() => roomTypes.id),
+    roomId: uuid("room_id").notNull().references(() => rooms.id),
+    customerId: uuid("customer_id").references(() => customers.id),
     checkIn: date("check_in").notNull(),
     checkOut: date("check_out").notNull(),
-    rooms: integer().notNull(),
     guests: integer().notNull(),
     guestName: text("guest_name").notNull(),
     email: text(),
     phone: text(),
     notes: text(),
+    /** full: Book Now. advance: Reserve Now, with the rest paid later. */
+    plan: text({ enum: ["full", "advance"] }).notNull(),
+    subtotalPaise: integer("subtotal_paise").notNull(),
+    couponId: uuid("coupon_id").references(() => coupons.id),
+    couponCode: text("coupon_code"),
+    discountPaise: integer("discount_paise").notNull().default(0),
+    /** After the discount. */
     totalPaise: integer("total_paise").notNull(),
-    /** needs_refund: payment arrived after the hold ran out and the room had been sold. */
-    status: text({ enum: ["held", "confirmed", "cancelled", "needs_refund"] }).notNull(),
+    status: text({ enum: ["held", "confirmed", "expired", "cancelled"] }).notNull(),
     source: text({ enum: ["web", "staff"] }).notNull(),
     holdExpiresAt: at("hold_expires_at"),
-    paymentProvider: text("payment_provider", { enum: ["razorpay", "demo"] }),
-    orderId: text("order_id").unique(),
-    paymentId: text("payment_id").unique(),
-    refundStatus: text("refund_status", { enum: ["pending", "done", "failed"] }),
-    refundId: text("refund_id"),
     createdAt: at("created_at").notNull().defaultNow(),
     confirmedAt: at("confirmed_at"),
     cancelledAt: at("cancelled_at"),
   },
-  (t) => [index("bookings_room_dates").on(t.roomTypeId, t.checkIn, t.checkOut)],
+  (t) => [
+    index("bookings_coupon").on(t.couponId),
+    check("bookings_dates", sql`${t.checkOut} > ${t.checkIn}`),
+    check("bookings_total", sql`${t.discountPaise} >= 0 and ${t.totalPaise} >= 0 and ${t.totalPaise} = ${t.subtotalPaise} - ${t.discountPaise}`),
+  ],
 );
+
+/** Every payment order we open, whether or not it is ever paid. */
+export const payments = pgTable(
+  "payments",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    bookingId: uuid("booking_id").notNull().references(() => bookings.id),
+    kind: text({ enum: ["full", "advance", "balance"] }).notNull(),
+    amountPaise: integer("amount_paise").notNull(),
+    orderId: text("order_id").notNull().unique(),
+    paymentId: text("payment_id").unique(),
+    /** refund_due: money we have but owe back, e.g. it arrived after the room was sold. */
+    status: text({ enum: ["created", "paid", "refund_due", "refund_pending", "refund_failed", "refunded"] }).notNull().default("created"),
+    /** Why the last attempt failed, in Razorpay's words. */
+    failure: text(),
+    refundId: text("refund_id"),
+    createdAt: at("created_at").notNull().defaultNow(),
+    paidAt: at("paid_at"),
+    refundedAt: at("refunded_at"),
+  },
+  (t) => [index("payments_booking").on(t.bookingId), check("payments_amount", sql`${t.amountPaise} >= 100`)],
+);
+
+/** One row for each address asking to sign in. Asking again replaces the code. */
+export const loginCodes = pgTable("login_codes", {
+  email: text().primaryKey(),
+  codeHash: text("code_hash").notNull(),
+  attempts: integer().notNull().default(0),
+  expiresAt: at("expires_at").notNull(),
+});
+
+/** Signed-in guests. With a bookingId, the session opens that one booking only. */
+export const customerSessions = pgTable("customer_sessions", {
+  /** A hash, so a copy of this table can't be used to sign in. */
+  tokenHash: text("token_hash").primaryKey(),
+  customerId: uuid("customer_id").notNull().references(() => customers.id),
+  bookingId: uuid("booking_id").references(() => bookings.id),
+  expiresAt: at("expires_at").notNull(),
+});
 
 /** Emails are saved in the same transaction as the booking change, then sent. */
 export const emails = pgTable(
@@ -71,5 +157,8 @@ export const rateLimits = pgTable("rate_limits", {
   resetsAt: at("resets_at").notNull(),
 });
 
-export type RoomType = typeof roomTypes.$inferSelect;
+export type Room = typeof rooms.$inferSelect;
+export type Coupon = typeof coupons.$inferSelect;
 export type Booking = typeof bookings.$inferSelect;
+export type Customer = typeof customers.$inferSelect;
+export type Payment = typeof payments.$inferSelect;

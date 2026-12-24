@@ -1,66 +1,79 @@
 import { eq } from "drizzle-orm";
 import { beforeAll, beforeEach, expect, test } from "vitest";
 import { openLocal, type Db } from "@/db";
-import { bookings, emails, roomTypes } from "@/db/schema";
-import { attachOrder, availability, cancelBooking, confirmPayment, createBooking, finishCancellation, releaseHold } from "@/lib/bookings";
+import { bookings, coupons, customers, emails, payments, rooms } from "@/db/schema";
+import {
+  addPayment, cancelBooking, claimRefund, confirmPayment, createStaffBooking, createWebBooking, findByToken,
+  finishRefund, firstPayment, freeRooms, quote, releaseHold, type WebBooking,
+} from "@/lib/bookings";
 import { stayProblem } from "@/lib/dates";
+import { priceStay } from "@/lib/pricing";
 
 let db: Db;
+let roomId: string;
 const now = new Date("2027-01-01T06:00:00Z");
 const later = (minutes: number) => new Date(now.getTime() + minutes * 60_000);
-const stay = {
-  roomTypeId: "deluxe-balcony", checkIn: "2027-03-10", checkOut: "2027-03-12", rooms: 1, guests: 2,
-  guestName: "Test <Guest>", email: "guest@example.com", phone: "+919999999999",
-};
+const stay = { checkIn: "2027-03-10", checkOut: "2027-03-12" }; // two nights at ₹3,000
 const free = async (checkIn: string, checkOut: string, at = now) =>
-  (await availability(db, { checkIn, checkOut }, at)).find((a) => a.room.id === stay.roomTypeId)!.free;
-async function hold(order: string, at = now, over = {}) {
-  const booking = await createBooking(db, { ...stay, ...over }, "web", at);
-  await attachOrder(db, booking.id, order, "demo");
+  (await freeRooms(db, { checkIn, checkOut }, at)).some((r) => r.id === roomId);
+
+const guest = (over: Partial<WebBooking> = {}): WebBooking => {
+  const input = { roomId, ...stay, guests: 2, guestName: "Test <Guest>", email: "guest@example.com", phone: "+91 99999 99999", plan: "full" as const, ...over };
+  return { ...input, expectedPaise: over.expectedPaise ?? priceStay(300000, input).totalPaise };
+};
+async function hold(order: string, at = now, over: Partial<WebBooking> = {}) {
+  const booking = await createWebBooking(db, guest(over), at);
+  await addPayment(db, booking.id, { ...firstPayment(booking), orderId: order });
   return booking;
 }
+const addCoupon = (over: Partial<typeof coupons.$inferInsert> = {}) => db.insert(coupons).values({ code: "WINTER", kind: "percent", value: 10, ...over });
+const statusOf = async (id: string) => (await db.select().from(bookings).where(eq(bookings.id, id)))[0].status;
 
 // One in-memory database, emptied before each test: starting a new one each time is slow.
 beforeAll(async () => {
   process.env.HOTEL_EMAIL = "reception@example.com";
   db = await openLocal();
+  roomId = (await db.select().from(rooms).where(eq(rooms.number, "S1")))[0].id;
 });
 beforeEach(async () => {
-  await db.delete(emails);
-  await db.delete(bookings);
-  await db.update(roomTypes).set({ inventory: 1 });
+  for (const table of [emails, payments, bookings, coupons, customers]) await db.delete(table);
 });
 
-test("price comes from the server: nights × rooms × rate", async () => {
-  await db.update(roomTypes).set({ inventory: 2 }).where(eq(roomTypes.id, stay.roomTypeId));
-  expect((await hold("o1", now, { rooms: 2 })).totalPaise).toBe(300000 * 2 * 2);
+test("the server sets the price, and refuses one that doesn't match what the guest saw", async () => {
+  expect((await hold("o1")).totalPaise).toBe(600000);
+  await expect(hold("o2", now, { checkIn: "2027-05-01", checkOut: "2027-05-02", expectedPaise: 100 })).rejects.toThrow(/price has changed/);
 });
 
-test("only one of two simultaneous guests gets the last room", async () => {
-  const results = await Promise.allSettled([hold("o1"), hold("o2")]);
-  expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+test("only one of several simultaneous guests gets the room", async () => {
+  const results = await Promise.allSettled([hold("o1"), hold("o2"), hold("o3", now, { checkIn: "2027-03-11", checkOut: "2027-03-13" })]);
+  expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
 });
 
-test("a stay blocks its nights but not the checkout day", async () => {
+test("the database itself refuses an overlapping booking", async () => {
+  const { id, ...copy } = await hold("o1");
+  const insert = (over: object) => db.insert(bookings).values({ ...copy, token: crypto.randomUUID(), reference: crypto.randomUUID(), ...over });
+  await expect(insert({ checkIn: "2027-03-11", checkOut: "2027-03-14" })).rejects.toMatchObject({ cause: { code: "23P01" } });
+  await insert({ checkIn: "2027-03-12", checkOut: "2027-03-14" }); // arriving on check-out day is fine
+  await insert({ status: "cancelled" });
+  expect(id).toBeTruthy();
+});
+
+test("a stay blocks its nights but not the check-out day, and only its own room", async () => {
   await hold("o1");
-  expect(await free("2027-03-11", "2027-03-13")).toBe(0);
-  expect(await free("2027-03-12", "2027-03-13")).toBe(1);
-  expect(await free("2027-03-08", "2027-03-10")).toBe(1);
+  expect(await free("2027-03-11", "2027-03-13")).toBe(false);
+  expect(await free("2027-03-12", "2027-03-13")).toBe(true);
+  expect(await free("2027-03-08", "2027-03-10")).toBe(true);
+  expect((await freeRooms(db, stay, now)).map((r) => r.number)).toEqual(["S2", "S3"]);
 });
 
-test("availability uses the busiest night, not the sum of bookings", async () => {
-  await db.update(roomTypes).set({ inventory: 2 }).where(eq(roomTypes.id, stay.roomTypeId));
-  await hold("o1", now, { checkIn: "2027-03-10", checkOut: "2027-03-11" });
-  await hold("o2", now, { checkIn: "2027-03-11", checkOut: "2027-03-12" });
-  expect(await free("2027-03-10", "2027-03-12")).toBe(1);
-});
-
-test("holds end by themselves or when released", async () => {
-  const b = await hold("o1");
-  expect(await free(stay.checkIn, stay.checkOut, later(14))).toBe(0);
-  expect(await free(stay.checkIn, stay.checkOut, later(16))).toBe(1);
-  await releaseHold(db, b.token, later(1));
-  expect(await free(stay.checkIn, stay.checkOut, later(2))).toBe(1);
+test("holds end by themselves or when released, and the room can be booked again", async () => {
+  const first = await hold("o1");
+  expect(await free(stay.checkIn, stay.checkOut, later(14))).toBe(false);
+  expect(await free(stay.checkIn, stay.checkOut, later(16))).toBe(true);
+  const second = await hold("o2", later(16));
+  expect(await statusOf(first.id)).toBe("expired");
+  await releaseHold(db, second.token);
+  await hold("o3", later(17));
 });
 
 test("too many guests is refused", async () => {
@@ -70,33 +83,127 @@ test("too many guests is refused", async () => {
 test("reporting a payment twice confirms once and queues each email once", async () => {
   await hold("o1");
   await Promise.all([confirmPayment(db, "o1", "p1", later(1)), confirmPayment(db, "o1", "p1", later(1))]);
-  const [b] = await db.select().from(bookings);
-  expect(b.status).toBe("confirmed");
+  expect((await db.select().from(bookings))[0].status).toBe("confirmed");
   const sent = await db.select().from(emails);
   expect(sent.map((e) => e.kind).sort()).toEqual(["guest-confirmed", "staff-confirmed"]);
   expect(sent[0].html).toContain("Test &lt;Guest&gt;");
 });
 
-test("late payment still confirms if the room is free, else is marked for refund", async () => {
-  await hold("o1");
-  expect((await confirmPayment(db, "o1", "p1", later(20)))?.status).toBe("confirmed");
-  await hold("o2", now, { checkIn: "2027-04-01", checkOut: "2027-04-02" });
-  await hold("o3", later(20), { checkIn: "2027-04-01", checkOut: "2027-04-02" });
-  await confirmPayment(db, "o3", "p3", later(21));
-  expect((await confirmPayment(db, "o2", "p2", later(22)))?.status).toBe("needs_refund");
+test("Reserve Now takes 30% first and the rest later, exactly once", async () => {
+  const b = await hold("o1", now, { plan: "advance" });
+  expect(firstPayment(b)).toEqual({ kind: "advance", amountPaise: 180000 });
+  await confirmPayment(db, "o1", "p1", later(1));
+  expect(await findByToken(db, b.token)).toMatchObject({ paidPaise: 180000, balancePaise: 420000, booking: { status: "confirmed" } });
+  for (const orderId of ["b1", "b2"]) await addPayment(db, b.id, { kind: "balance", amountPaise: 420000, orderId });
+  expect((await confirmPayment(db, "b1", "p2", later(2)))?.status).toBe("paid");
+  expect((await confirmPayment(db, "b2", "p3", later(3)))?.status).toBe("refund_due"); // paid twice
+  expect((await findByToken(db, b.token))?.balancePaise).toBe(0);
+  const mail = await db.select().from(emails);
+  expect(mail.find((e) => e.kind === "guest-confirmed")?.text).toContain("Still to pay: ₹4,200");
+  expect(mail.find((e) => e.kind === "guest-balance")?.text).toContain("Paid: ₹6,000");
 });
 
-test("cancelling frees the room, and a refund runs once", async () => {
+test("a late payment still confirms if the room is free, else is owed back", async () => {
   const b = await hold("o1");
+  await releaseHold(db, b.token);
+  expect((await confirmPayment(db, "o1", "p1", later(20)))?.status).toBe("paid");
+  expect(await statusOf(b.id)).toBe("confirmed");
+
+  const april = { checkIn: "2027-04-01", checkOut: "2027-04-02" };
+  await hold("o2", now, april);
+  await hold("o3", later(20), april);
+  await confirmPayment(db, "o3", "p3", later(21));
+  expect((await confirmPayment(db, "o2", "p2", later(22)))?.status).toBe("refund_due");
+});
+
+test("a late payment wins over someone else's finished, unpaid hold", async () => {
+  const first = await hold("o1");
+  const second = await hold("o2", later(20));
+  expect((await confirmPayment(db, "o1", "p1", later(40)))?.status).toBe("paid");
+  expect([await statusOf(first.id), await statusOf(second.id)]).toEqual(["confirmed", "expired"]);
+});
+
+test("cancelling frees the room and refunds every payment once", async () => {
+  const b = await hold("o1", now, { plan: "advance" });
   await confirmPayment(db, "o1", "p1", later(1));
-  await cancelBooking(db, b.id, true);
+  await addPayment(db, b.id, { kind: "balance", amountPaise: 420000, orderId: "o2" });
+  await confirmPayment(db, "o2", "p2", later(2));
+  const owed = await cancelBooking(db, b.id, true);
+  expect(owed.map((p) => p.amountPaise).sort()).toEqual([180000, 420000]);
   await expect(cancelBooking(db, b.id, true)).rejects.toThrow();
-  await finishCancellation(db, b.id, "failed");
-  await cancelBooking(db, b.id, true); // a failed refund can be retried
-  expect((await finishCancellation(db, b.id, { id: "r1" })).refundStatus).toBe("done");
-  expect(await free(stay.checkIn, stay.checkOut)).toBe(1);
-  const mail = (await db.select().from(emails)).find((e) => e.kind === "guest-cancelled");
-  expect(mail?.text).toContain("₹6,000");
+  await claimRefund(db, owed[0].id);
+  await expect(claimRefund(db, owed[0].id)).rejects.toThrow();
+  await finishRefund(db, owed[0].id, "failed");
+  await claimRefund(db, owed[0].id); // a failed refund can be retried
+  await finishRefund(db, owed[0].id, { id: "r1", done: true });
+  await expect(claimRefund(db, owed[0].id)).rejects.toThrow();
+  expect(await free(stay.checkIn, stay.checkOut)).toBe(true);
+});
+
+test("a payment on a live booking can't be refunded without cancelling", async () => {
+  await hold("o1");
+  const paid = await confirmPayment(db, "o1", "p1", later(1));
+  await expect(claimRefund(db, paid!.id)).rejects.toThrow();
+});
+
+test("coupons: percent with a cap, fixed amount, and the 30% taken after the discount", async () => {
+  const [room] = await db.select().from(rooms).where(eq(rooms.id, roomId));
+  await addCoupon({ maxDiscountPaise: 50000 });
+  await addCoupon({ code: "FLAT", kind: "fixed", value: 100000 });
+  expect((await quote(db, room, stay, " winter ", now)).totalPaise).toBe(550000);
+  expect((await quote(db, room, stay, "FLAT", now)).totalPaise).toBe(500000);
+  const b = await hold("o1", now, { plan: "advance", couponCode: "flat", expectedPaise: 500000 });
+  expect(b).toMatchObject({ couponCode: "FLAT", discountPaise: 100000, totalPaise: 500000 });
+  expect(firstPayment(b).amountPaise).toBe(150000);
+});
+
+test("coupons that don't apply are refused", async () => {
+  const [room] = await db.select().from(rooms).where(eq(rooms.id, roomId));
+  await addCoupon({ code: "OLD", expiresOn: "2026-12-31" });
+  await addCoupon({ code: "TODAY", expiresOn: "2027-01-01" });
+  await addCoupon({ code: "OFF", active: false });
+  await addCoupon({ code: "BIG", minPaise: 700000 });
+  await addCoupon({ code: "ALL", value: 100 });
+  const reason = (code: string) => quote(db, room, stay, code, now).then(() => "ok", (e: Error) => e.message);
+  expect(await reason("OLD")).toMatch(/expired/);
+  expect(await reason("TODAY")).toBe("ok");
+  expect(await reason("OFF")).toMatch(/isn't valid/);
+  expect(await reason("NOPE")).toMatch(/isn't valid/);
+  expect(await reason("BIG")).toMatch(/₹7,000/);
+  expect(await reason("ALL")).toMatch(/whole stay/);
+});
+
+test("coupon limits hold for simultaneous guests in different rooms", async () => {
+  await addCoupon({ usageLimit: 1 });
+  const others = await db.select().from(rooms);
+  const results = await Promise.allSettled(others.map((r, i) => {
+    const total = Math.round(r.pricePaise * 2 * 0.9);
+    return createWebBooking(db, guest({ roomId: r.id, email: `g${i}@example.com`, phone: `990000000${i}`, couponCode: "WINTER", expectedPaise: total }), now);
+  }));
+  expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+});
+
+test("the per-customer limit follows the email or the phone number", async () => {
+  await addCoupon({ perCustomerLimit: 1 });
+  const again = (i: number, over: Partial<WebBooking>) =>
+    hold(`c${i}`, now, { checkIn: `2027-06-0${i}`, checkOut: `2027-06-0${i + 1}`, couponCode: "WINTER", expectedPaise: 270000, ...over });
+  await again(1, {});
+  await expect(again(2, { email: "GUEST@example.com", phone: "9000000000" })).rejects.toThrow(/already used/);
+  await expect(again(3, { email: "new@example.com", phone: "099999-99999" })).rejects.toThrow(/already used/);
+  await again(4, { email: "new@example.com", phone: "9000000000" });
+});
+
+test.each([true, false])("an expired hold can't be paid late to get round a coupon limit (released: %s)", async (released) => {
+  await addCoupon({ usageLimit: 1 });
+  await hold("o1", now, { couponCode: "WINTER", expectedPaise: 540000 });
+  await hold("o2", later(20), { checkIn: "2027-07-01", checkOut: "2027-07-02", couponCode: "WINTER", expectedPaise: 270000 });
+  if (released) await releaseHold(db, (await db.select().from(bookings).where(eq(bookings.totalPaise, 540000)))[0].token);
+  expect((await confirmPayment(db, "o1", "p1", later(21)))?.status).toBe("refund_due");
+});
+
+test("staff bookings block the room and owe nothing online", async () => {
+  await createStaffBooking(db, { roomId, ...stay, guests: 2, guestName: "Walk-in" }, now);
+  await expect(hold("o1")).rejects.toThrow(/just taken/);
 });
 
 test("stay dates are checked against the date in Srinagar", () => {

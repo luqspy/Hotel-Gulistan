@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Page } from "@/components/site";
 import { HOLD_MINUTES, hotel } from "@/lib/hotel";
+import { ADVANCE_PERCENT } from "@/lib/pricing";
 
 // The hotel's owner should confirm these before launch.
 const phones = hotel.phones.map((p) => p.label).join(" or ");
@@ -17,10 +18,11 @@ const policies: Record<string, { title: string; sections: [string, string][] }> 
   terms: {
     title: "Booking terms",
     sections: [
-      ["Prices", "Prices are in Indian rupees for the whole room and include taxes. You pay the full amount when you book."],
-      ["When a booking is confirmed", `We hold your room for ${HOLD_MINUTES} minutes while you pay. The booking is confirmed once your payment goes through and you see a booking reference marked as booked.`],
+      ["Prices", "Prices are in Indian rupees for the whole room and include taxes."],
+      ["Book now or reserve now", `Book now means you pay the full amount today. Reserve now means you pay ${ADVANCE_PERCENT}% of the total today, after any coupon, and the rest later from your booking page.`],
+      ["When a booking is confirmed", `We hold your room for ${HOLD_MINUTES} minutes while you pay. The booking is confirmed once your payment or advance goes through and you see a booking reference marked as booked or reserved.`],
       ["Arriving", `Please arrive before ${hotel.latestArrival}. If you will be later, call reception.`],
-      ["Your room", "Rooms of the same type differ in colour and furnishing, so yours may not match the photo exactly."],
+      ["Your room", "You book a particular room by its number."],
     ],
   },
   privacy: {
@@ -28,7 +30,7 @@ const policies: Record<string, { title: string; sections: [string, string][] }> 
     sections: [
       ["What we collect", "Your name, email, phone number, stay dates and any note you add. We use them to manage your booking and contact you about it."],
       ["Who processes it", "Razorpay handles payments and Resend delivers our emails. Card and bank details go straight to Razorpay and never reach us."],
-      ["Cookies", "This site sets no advertising or tracking cookies. Razorpay may set its own when you open the payment window."],
+      ["Cookies", "We set a cookie to keep you signed in to your bookings, and none for advertising or tracking. Razorpay may set its own when you open the payment window."],
       ["Your details", `To see, correct or delete your details, call reception on ${phones}.`],
     ],
   },

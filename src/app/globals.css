@@ -5,6 +5,7 @@
   --color-*: initial;
   --color-white: #ffffff;
   --color-ink: #1f1b5c;
+  --color-shade: #16130f; /* fades over photos: neutral, so it never tints them */
   --color-muted: #55527d;
   --color-butter: #ffe08a;
   --color-trim: #2b86b8;
@@ -20,8 +21,9 @@
 @layer base {
   html { scroll-behavior: smooth; scroll-padding-top: 5.5rem; }
   body { @apply bg-white font-sans text-ink antialiased; font-size: 1.0625rem; line-height: 1.6; }
-  h1, h2, h3 { @apply font-display; font-weight: 700; line-height: 1.08; letter-spacing: -0.02em; text-wrap: balance; }
+  h1, h2, h3 { @apply font-display; font-weight: 600; line-height: 1.08; letter-spacing: -0.02em; text-wrap: balance; }
   p { text-wrap: pretty; }
+  strong { font-weight: 600; }
   :focus-visible { outline: 3px solid var(--color-trim); outline-offset: 3px; }
   button, summary { cursor: pointer; }
   @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }

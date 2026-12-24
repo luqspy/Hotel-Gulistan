@@ -1,23 +1,17 @@
 import { stayProblem } from "./dates";
 
 type Params = Record<string, string | string[] | undefined>;
-
-const whole = (value: unknown, fallback: number, max: number) => {
-  const n = Number(value);
-  return Number.isInteger(n) && n >= 1 && n <= max ? n : fallback;
-};
+export type Stay = { checkIn: string; checkOut: string; guests: number };
 
 /** Reads a stay from the address bar, where anything could have been typed. */
 export function readStay(params: Params) {
-  const stay = {
+  const guests = Number(params.guests);
+  const stay: Stay = {
     checkIn: String(params.checkIn ?? ""),
     checkOut: String(params.checkOut ?? ""),
-    guests: whole(params.guests, 2, 30),
-    rooms: whole(params.rooms, 1, 10),
+    guests: Number.isInteger(guests) && guests >= 1 && guests <= 20 ? guests : 2,
   };
-  const room = typeof params.room === "string" ? params.room : undefined;
-  return { stay, room, asked: Boolean(params.checkIn || params.checkOut), problem: stayProblem(stay.checkIn, stay.checkOut) };
+  return { stay, asked: Boolean(params.checkIn || params.checkOut), problem: stayProblem(stay.checkIn, stay.checkOut) };
 }
 
-export const stayQuery = (s: ReturnType<typeof readStay>["stay"]) =>
-  new URLSearchParams({ checkIn: s.checkIn, checkOut: s.checkOut, guests: String(s.guests), rooms: String(s.rooms) }).toString();
+export const stayQuery = (s: Stay) => new URLSearchParams({ checkIn: s.checkIn, checkOut: s.checkOut, guests: String(s.guests) }).toString();

@@ -3,14 +3,14 @@ import { headers } from "next/headers";
 import type { Db } from "@/db";
 import { rateLimits } from "@/db/schema";
 
-/** Counts one use and says whether it is within the limit. Stored in the database so it holds across servers. */
-export async function allow(db: Db, action: string, limit: number, minutes: number, now = new Date()) {
-  const ip = (await headers()).get("x-forwarded-for")?.split(",")[0].trim() || "unknown";
+/** Counts one use by an internet address, or by `who`, and says whether it is within the limit. Stored in the database so it holds across servers. */
+export async function allow(db: Db, action: string, limit: number, minutes: number, who?: string, now = new Date()) {
+  const user = who ?? ((await headers()).get("x-forwarded-for")?.split(",")[0].trim() || "unknown");
   const resetsAt = new Date(now.getTime() + minutes * 60_000);
   const at = now.toISOString();
   const [row] = await db
     .insert(rateLimits)
-    .values({ key: `${action}:${ip}`, count: 1, resetsAt })
+    .values({ key: `${action}:${user}`, count: 1, resetsAt })
     .onConflictDoUpdate({
       target: rateLimits.key,
       set: {

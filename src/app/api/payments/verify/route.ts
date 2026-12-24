@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
-import { bookings } from "@/db/schema";
+import { payments } from "@/db/schema";
 import { confirmPayment } from "@/lib/bookings";
 import { deliver } from "@/lib/email";
 import { checkoutSignatureValid, ensureCaptured } from "@/lib/payments";
@@ -22,12 +22,12 @@ export async function POST(request: Request) {
   }
 
   const db = await getDb();
-  const [booking] = await db.select().from(bookings).where(eq(bookings.orderId, orderId));
-  if (!booking) return Response.json({ error: "Booking not found" }, { status: 404 });
-  if (!(await ensureCaptured(orderId, paymentId, booking.totalPaise))) {
+  const [expected] = await db.select().from(payments).where(eq(payments.orderId, orderId));
+  if (!expected) return Response.json({ error: "Booking not found" }, { status: 404 });
+  if (!(await ensureCaptured(orderId, paymentId, expected.amountPaise))) {
     return Response.json({ error: "Payment is still being processed" }, { status: 202 });
   }
   const updated = await confirmPayment(db, orderId, paymentId);
-  await deliver(db, booking.id);
+  await deliver(db, expected.bookingId);
   return Response.json({ status: updated?.status });
 }

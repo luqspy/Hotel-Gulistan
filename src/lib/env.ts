@@ -1,4 +1,4 @@
-/** True on a developer's machine: allows the local database, test payments and saved emails. */
+/** True on a developer's machine: allows the local database and saved emails. */
 export const localMode = () =>
   process.env.NODE_ENV !== "production" || process.env.LOCAL_DEMO === "true";
 

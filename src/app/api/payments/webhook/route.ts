@@ -1,28 +1,49 @@
 import { eq } from "drizzle-orm";
 import { getDb } from "@/db";
-import { bookings } from "@/db/schema";
-import { confirmPayment } from "@/lib/bookings";
+import { payments } from "@/db/schema";
+import { confirmPayment, finishRefund, noteFailure } from "@/lib/bookings";
 import { deliver } from "@/lib/email";
 import { webhookSignatureValid } from "@/lib/payments";
 
-/** Razorpay calls this. Any answer other than 2xx makes it try again later. */
+const ignored = () => Response.json({ ignored: true });
+
+/** Razorpay calls this, sometimes twice or out of order. Any answer other than 2xx makes it try again later. */
 export async function POST(request: Request) {
   const raw = await request.text();
   if (!webhookSignatureValid(raw, request.headers.get("x-razorpay-signature") ?? "")) {
     return Response.json({ error: "Bad signature" }, { status: 400 });
   }
-  const event = JSON.parse(raw);
-  const payment = event?.payload?.payment?.entity;
-  if (event?.event !== "payment.captured" || !payment?.order_id) return Response.json({ ignored: true });
-
+  const { event, payload } = JSON.parse(raw);
   const db = await getDb();
-  const [booking] = await db.select().from(bookings).where(eq(bookings.orderId, payment.order_id));
-  if (!booking) return Response.json({ ignored: true });
-  if (payment.amount !== booking.totalPaise || payment.currency !== "INR") {
-    console.error(`Payment ${payment.id} doesn't match the total of ${booking.reference}`);
-    return Response.json({ ignored: true });
+
+  if (event === "refund.processed" || event === "refund.failed") {
+    const refund = payload?.refund?.entity;
+    if (!refund?.payment_id) return ignored();
+    const [payment] = await db.select().from(payments).where(eq(payments.paymentId, refund.payment_id));
+    // A part refund made by hand in Razorpay's dashboard isn't one of ours.
+    if (!payment || refund.amount !== payment.amountPaise) return ignored();
+    // An old failure must not undo a later refund that worked.
+    if (event === "refund.failed" && payment.refundId && payment.refundId !== refund.id) return ignored();
+    await finishRefund(db, payment.id, event === "refund.processed" ? { id: refund.id, done: true } : "failed");
+    await deliver(db, payment.bookingId);
+    return Response.json({ ok: true });
   }
-  await confirmPayment(db, payment.order_id, payment.id);
-  await deliver(db, booking.id);
+
+  const paid = payload?.payment?.entity;
+  if (!paid?.order_id) return ignored();
+  if (event === "payment.failed") {
+    await noteFailure(db, paid.order_id, String(paid.error_description || "The payment didn't go through."));
+    return Response.json({ ok: true });
+  }
+  if (event !== "payment.captured") return ignored();
+
+  const [expected] = await db.select().from(payments).where(eq(payments.orderId, paid.order_id));
+  if (!expected) return ignored();
+  if (paid.amount !== expected.amountPaise || paid.currency !== "INR") {
+    console.error(`Payment ${paid.id} doesn't match the amount of order ${expected.orderId}`);
+    return ignored();
+  }
+  await confirmPayment(db, paid.order_id, paid.id);
+  await deliver(db, expected.bookingId);
   return Response.json({ ok: true });
 }

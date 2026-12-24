@@ -1,18 +1,17 @@
 import { createHmac } from "node:crypto";
 import { afterEach, expect, test, vi } from "vitest";
-import { checkoutSignatureValid, ensureCaptured, paymentMode, webhookSignatureValid } from "@/lib/payments";
+import { checkoutSignatureValid, ensureCaptured, paymentsReady, webhookSignatureValid } from "@/lib/payments";
 
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 const live = () => { vi.stubEnv("RAZORPAY_KEY_ID", "id"); vi.stubEnv("RAZORPAY_KEY_SECRET", "secret"); };
 const hmac = (body: string, key: string) => createHmac("sha256", key).update(body).digest("hex");
 
-test("test payments are impossible on a live server", () => {
-  vi.stubEnv("NODE_ENV", "production");
-  expect(paymentMode()).toBe("off");
-  expect(checkoutSignatureValid("o", "p", hmac("o|p", "local-demo-only"))).toBe(false);
+test("nothing can be paid or verified without real keys", () => {
+  expect(paymentsReady()).toBe(false);
+  expect(checkoutSignatureValid("o", "p", hmac("o|p", ""))).toBe(false);
   live();
-  expect(paymentMode()).toBe("razorpay");
-  expect(checkoutSignatureValid("o", "p", hmac("o|p", "local-demo-only"))).toBe(false);
+  expect(paymentsReady()).toBe(true);
+  expect(checkoutSignatureValid("o", "p", hmac("o|p", "wrong"))).toBe(false);
   expect(checkoutSignatureValid("o", "p", hmac("o|p", "secret"))).toBe(true);
 });
 

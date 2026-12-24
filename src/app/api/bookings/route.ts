@@ -1,15 +1,15 @@
 import { z } from "zod";
 import { getDb } from "@/db";
-import { attachOrder, BookingError, createBooking, releaseHold } from "@/lib/bookings";
+import { addPayment, BookingError, createWebBooking, firstPayment, releaseHold } from "@/lib/bookings";
+import { rememberBooking } from "@/lib/customer";
 import { stayProblem } from "@/lib/dates";
-import { createOrder, paymentMode } from "@/lib/payments";
+import { createOrder, paymentsReady } from "@/lib/payments";
 import { allow } from "@/lib/rate-limit";
 
 const Input = z.object({
-  roomTypeId: z.string().max(60),
+  roomId: z.uuid(),
   checkIn: z.string(),
   checkOut: z.string(),
-  rooms: z.number().int().min(1).max(10),
   guests: z.number().int().min(1).max(30),
   guestName: z.string().trim().min(2, "Enter your full name.").max(100),
   email: z.email("Enter a valid email address.").max(200),
@@ -20,13 +20,15 @@ const Input = z.object({
     .regex(/^\+?[\d\s()-]+$/, "Enter a valid phone number.")
     .refine((v) => /^\d{8,15}$/.test(v.replace(/\D/g, "")), "Enter a valid phone number."),
   notes: z.string().trim().max(500).optional(),
+  plan: z.enum(["full", "advance"]),
+  couponCode: z.string().max(30).optional(),
+  expectedPaise: z.number().int(),
 });
 
 const fail = (error: string, status: number) => Response.json({ error }, { status });
 
 export async function POST(request: Request) {
-  const mode = paymentMode();
-  if (mode === "off") return fail("Online payment isn't available right now. Please call reception to book.", 503);
+  if (!paymentsReady()) return fail("Online payment isn't available right now. Please call reception to book.", 503);
 
   const parsed = Input.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return fail(parsed.error.issues[0].message, 400);
@@ -37,14 +39,17 @@ export async function POST(request: Request) {
   if (!(await allow(db, "book", 8, 60))) return fail("Too many attempts. Please wait a while or call reception.", 429);
 
   try {
-    const booking = await createBooking(db, parsed.data, "web");
+    const booking = await createWebBooking(db, parsed.data);
     try {
-      await attachOrder(db, booking.id, await createOrder(booking.totalPaise, booking.reference), mode);
+      const first = firstPayment(booking);
+      const orderId = await createOrder(first.amountPaise, booking.reference);
+      await addPayment(db, booking.id, { ...first, orderId });
     } catch (error) {
       console.error("Could not start payment", error);
       await releaseHold(db, booking.token);
       return fail("We couldn't start the payment. You haven't been charged. Please try again.", 502);
     }
+    await rememberBooking(db, booking);
     return Response.json({ token: booking.token }, { status: 201 });
   } catch (error) {
     if (error instanceof BookingError) return fail(error.message, 409);

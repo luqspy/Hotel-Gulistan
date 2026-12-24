@@ -24,3 +24,6 @@ export const links = [
   { href: "/#good-to-know", label: "Good to know" },
   { href: "/#find-us", label: "Find us" },
 ];
+
+/** Colours for emails and PDFs, which can't use the website's stylesheet. */
+export const brand = { ink: "#1f1b5c", accent: "#ffe08a", button: "#b01e30", muted: "#565380", line: "#dbe6ed", page: "#eef5f9" };
