@@ -1,6 +1,7 @@
 import type { MetadataRoute } from "next";
 import { siteUrl } from "@/lib/env";
+import { policies } from "@/lib/policies";
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  return ["", "/rooms", "/policies/cancellation", "/policies/terms", "/policies/privacy"].map((path) => ({ url: siteUrl() + path }));
+  return ["", "/rooms", ...Object.keys(policies).map((slug) => `/policies/${slug}`)].map((path) => ({ url: siteUrl() + path }));
 }

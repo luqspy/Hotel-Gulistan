@@ -16,6 +16,13 @@ export const hotel = {
   timeZone: "Asia/Kolkata",
 } as const;
 
+type Business = { legalName?: string; email?: string; gstin?: string; grievanceOfficer?: { name: string; title: string; phone: string; email: string } };
+/**
+ * Shown on the policy pages once filled in. India's Consumer Protection (E-Commerce) Rules, 2020 ask for the legal
+ * name, an email address and a named grievance officer who confirms complaints within 48 hours and settles them in a month.
+ */
+export const business: Business = {};
+
 export const HOLD_MINUTES = 15;
 export const MAX_NIGHTS = 30;
 export const MAX_DAYS_AHEAD = 365;

@@ -76,6 +76,15 @@
 }
 @keyframes rise { from { opacity: 0; transform: translateY(1.25rem); } }
 
+/* The cookie banner must never sit on top of what the keyboard has reached. */
+html:has(.cookies) { scroll-padding-bottom: 20rem; }
+html:has(.cookies) footer { padding-bottom: 18rem; }
+/* Keeps the opening headline and its button in view above the banner. */
+.lift { transition: translate 400ms cubic-bezier(0.22, 1, 0.36, 1); }
+html:has(.cookies) .lift { translate: 0 -15.25rem; @media (min-width: 40rem) { translate: 0 -9.5rem; } @media (min-width: 64rem) { translate: 0 -6rem; } }
+html:has(.cookies) .lift h1 { text-shadow: 0 0 0.35em rgb(20 18 15 / 0.75), 0 0 1.1em rgb(20 18 15 / 0.6); } /* It may sit over bright cloud there. */
+@media (prefers-reduced-motion: reduce) { .lift { transition: none; } }
+
 /* Glass Shatter: copies of the old page, shown for about half a second. */
 .glass { position: fixed; inset: 0; z-index: 60; overflow: hidden; }
 .glass > * { position: absolute; inset: 0; }

@@ -57,7 +57,7 @@ export default async function Home() {
       <Sunset
         hero={
           <section className="flex min-h-svh items-end">
-            <div className="shell flex flex-col items-start gap-x-12 gap-y-7 pb-14 md:flex-row md:items-end md:justify-between md:pb-16">
+            <div className="lift shell flex flex-col items-start gap-x-12 gap-y-7 pb-14 md:flex-row md:items-end md:justify-between md:pb-16">
               <h1 className="rise max-w-3xl text-[clamp(2.9rem,7.2vw,6.25rem)]">Home away from home, in Srinagar</h1>
               <div className="rise shrink-0 md:pb-3" style={{ animationDelay: "180ms" }}><PageLink href="/rooms" className="btn-gold min-w-44">View Rooms</PageLink></div>
             </div>

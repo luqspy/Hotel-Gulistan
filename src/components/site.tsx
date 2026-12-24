@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { hotel, links } from "@/lib/hotel";
+import { policies } from "@/lib/policies";
 import { PageLink } from "./glass";
+import { CookieBanner, CookieSettings } from "./cookies";
 import { HomeHeader } from "./home-header";
 import { Logo } from "./logo";
 import { Menu } from "./menu";
@@ -49,9 +51,8 @@ export function Footer() {
           <li><PageLink className="tap" href="/account">My bookings</PageLink></li>
         </ul>
         <ul>
-          <li><Link className="tap" href="/policies/cancellation">Cancellations and refunds</Link></li>
-          <li><Link className="tap" href="/policies/terms">Booking terms</Link></li>
-          <li><Link className="tap" href="/policies/privacy">Privacy</Link></li>
+          {Object.entries(policies).map(([slug, { title }]) => <li key={slug}><Link className="tap" href={`/policies/${slug}`}>{title}</Link></li>)}
+          <li><CookieSettings className="tap" /></li>
         </ul>
       </div>
       <p className="shell border-t border-white/15 py-5 text-ivory/75">© 2026 Suhaffinity. All Rights Reserved.</p>
@@ -62,6 +63,7 @@ export function Footer() {
 export function Page({ children, home }: { children: React.ReactNode; home?: boolean }) {
   return (
     <>
+      <CookieBanner />
       {home ? <HomeHeader><Bar home /></HomeHeader> : <header className="sticky top-0 z-20 border-b border-line bg-ivory"><Bar /></header>}
       <main id="main">{children}</main>
       <Footer />

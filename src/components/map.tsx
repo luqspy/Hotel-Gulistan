@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { hotel } from "@/lib/hotel";
+import { allow, useConsent } from "./cookies";
 
 const KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_KEY;
 const MAP_ID = process.env.NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID;
@@ -34,14 +35,15 @@ function pin() {
   return el;
 }
 
-/** Google's map, fetched only when the visitor gets near it. Without a key there is no map, only the directions beside it. */
+/** Google's map, fetched only if the visitor allows it and gets near it. Without a key there is no map, only the directions beside it. */
 export function HotelMap() {
   const box = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState(false);
+  const allowed = useConsent() === "map";
 
   useEffect(() => {
     const el = box.current;
-    if (!KEY || !el) return;
+    if (!KEY || !allowed || !el) return;
     let gone = false;
     (window as MapWindow).gm_authFailure = () => setFailed(true); // Google calls this for a wrong or blocked key.
     const watcher = new IntersectionObserver(async ([entry]) => {
@@ -58,9 +60,17 @@ export function HotelMap() {
     }, { rootMargin: "400px" });
     watcher.observe(el);
     return () => { gone = true; watcher.disconnect(); };
-  }, []);
+  }, [allowed]);
 
   if (!KEY) return null;
+  if (!allowed) {
+    return (
+      <div className="grid h-[26rem] place-content-center justify-items-center gap-5 bg-sand px-5 text-center text-ink md:h-[34rem]">
+        <p className="max-w-md">The map comes from Google, which receives your internet address and may set cookies.</p>
+        <button type="button" className="btn" onClick={() => allow("map")}>Show the map</button>
+      </div>
+    );
+  }
   if (failed) return <p className="shell py-10">The map didn&apos;t load. <a className="link" href={hotel.maps}>Open it in Google Maps</a></p>;
   return <div ref={box} role="region" aria-label={`Map showing ${hotel.name}`} className="h-[26rem] bg-sand text-ink md:h-[34rem]" />;
 }

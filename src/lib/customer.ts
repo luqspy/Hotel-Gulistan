@@ -14,6 +14,7 @@ const hashCode = (email: string, code: string) => hash(`${email}:${code}`);
 
 /** A new six-digit code, or null when nobody has booked with this address. */
 export async function createCode(db: Db, email: string, now = new Date()) {
+  await db.delete(loginCodes).where(lte(loginCodes.expiresAt, now));
   const [customer] = await db.select().from(customers).where(eq(customers.email, email));
   if (!customer) return null;
   const code = String(randomInt(1_000_000)).padStart(6, "0");

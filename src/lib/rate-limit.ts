@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { lte, sql } from "drizzle-orm";
 import { headers } from "next/headers";
 import type { Db } from "@/db";
 import { rateLimits } from "@/db/schema";
@@ -8,6 +8,7 @@ export async function allow(db: Db, action: string, limit: number, minutes: numb
   const user = who ?? ((await headers()).get("x-forwarded-for")?.split(",")[0].trim() || "unknown");
   const resetsAt = new Date(now.getTime() + minutes * 60_000);
   const at = now.toISOString();
+  await db.delete(rateLimits).where(lte(rateLimits.resetsAt, now)); // Addresses are personal, so finished counts don't stay.
   const [row] = await db
     .insert(rateLimits)
     .values({ key: `${action}:${user}`, count: 1, resetsAt })

@@ -106,8 +106,10 @@ export function Checkout({ room, stay, startPlan, startPrice, payable }: Props) 
           )}
         </div>
         <p className="mt-5 text-muted">
-          By continuing you agree to the <Link className="link" href="/policies/terms">booking terms</Link> and{" "}
-          <Link className="link" href="/policies/cancellation">cancellation policy</Link>. We hold the room for {HOLD_MINUTES} minutes while you pay.
+          By continuing you agree to the <Link className="link" href="/policies/terms">terms</Link>,{" "}
+          <Link className="link" href="/policies/booking">booking policy</Link> and{" "}
+          <Link className="link" href="/policies/cancellation">cancellation policy</Link>. The{" "}
+          <Link className="link" href="/policies/privacy">privacy policy</Link> says how we use your details. We hold the room for {HOLD_MINUTES} minutes while you pay.
         </p>
         {error && <p role="alert" className="mt-4 font-semibold text-danger">{error}</p>}
         {payable ? <button className="btn mt-5 w-full" disabled={busy !== ""}>{busy === "booking" ? "Holding your room…" : "Continue to payment"}</button>

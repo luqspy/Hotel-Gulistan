@@ -56,7 +56,9 @@ Checks: `npm test`, `npm run lint`, `npm run typecheck`, `npm run build`.
    so nothing can be booked until you do.
 6. **Map.** Create a Google Maps key, limit it to your domain and the Maps JavaScript API, and set
    `NEXT_PUBLIC_GOOGLE_MAPS_KEY` before building. Without it the home page shows directions only.
-7. **Policies.** Read `src/app/policies/[slug]/page.tsx` and correct anything that isn't your policy.
+7. **Policies.** Read `src/lib/policies.ts` and correct anything that isn't your policy. Fill in `business` in `src/lib/hotel.ts`:
+   the legal name, an email address and the grievance officer that India's e-commerce rules ask for.
+   Have someone who knows Indian law check the pages.
 
 ## How booking works
 
