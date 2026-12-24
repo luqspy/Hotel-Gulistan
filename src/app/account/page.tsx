@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { PageLink } from "@/components/glass";
 import { Page } from "@/components/site";
 import { getDb } from "@/db";
 import { bookingsOf, paidSoFar } from "@/lib/bookings";
@@ -34,9 +35,9 @@ function List({ title, rows }: { title: string; rows: Row[] }) {
                 <strong>{b.status === "held" ? "Waiting for payment" : b.status === "cancelled" ? "Cancelled" : b.status === "expired" ? "Not confirmed" : balance > 0 ? "Reserved" : "Booked"}</strong>
                 <span className="block">{balance > 0 ? `${rupees(balance)} left to pay` : b.status === "held" ? `Total ${rupees(b.totalPaise)}` : paymentStatus({ booking: b, payments })}</span>
               </p>
-              <Link className={balance > 0 || b.status === "held" ? "btn" : "btn-plain"} href={`/booking/${b.token}`}>
+              <PageLink className={balance > 0 || b.status === "held" ? "btn" : "btn-plain"} href={`/booking/${b.token}`}>
                 {balance > 0 || b.status === "held" ? "View and pay" : "View"}<span className="sr-only"> booking {b.reference}</span>
-              </Link>
+              </PageLink>
             </li>
           );
         })}

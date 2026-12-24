@@ -26,7 +26,7 @@ export default async function DeskLayout({ children }: { children: React.ReactNo
             {pages.filter((p) => can(me, p.role)).map((p) => <Link key={p.href} href={p.href} className="tap whitespace-nowrap">{p.label}</Link>)}
           </nav>
           <div className="flex flex-wrap gap-x-6 lg:ml-auto">
-            <Link href="/staff/account" className="tap text-butter">{me.name}</Link>
+            <Link href="/staff/account" className="tap text-gold">{me.name}</Link>
             <Link href="/" className="tap">View site</Link>
             <form action={logout}><button className="tap">Sign out</button></form>
           </div>

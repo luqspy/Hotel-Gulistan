@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { PageLink } from "@/components/glass";
 import { Page } from "@/components/site";
 import { StayForm } from "@/components/stay-form";
 import { getDb } from "@/db";
@@ -36,7 +37,7 @@ export default async function RoomPage({ params, searchParams }: PageProps<"/roo
       </div>
       <div className="shell grid gap-12 py-12 md:grid-cols-[1.2fr_1fr] md:gap-16">
         <div>
-          <Link className="link" href={valid ? `/rooms?${stayQuery(stay)}` : "/rooms"}>All rooms</Link>
+          <PageLink className="link" href={valid ? `/rooms?${stayQuery(stay)}` : "/rooms"}>All rooms</PageLink>
           <p className="mt-5 font-semibold text-muted">Room {room.number}</p>
           <h1 className="text-4xl md:text-5xl">{room.name}</h1>
           <p className="mt-4"><strong className="text-2xl">{rupees(room.pricePaise)}</strong> a night, taxes included</p>
@@ -47,11 +48,11 @@ export default async function RoomPage({ params, searchParams }: PageProps<"/roo
             {room.facilities.map((f) => <li key={f}>{f}</li>)}
           </ul>
         </div>
-        <section id="dates" aria-labelledby="dates-title" className="self-start bg-sky p-6">
+        <section id="dates" aria-labelledby="dates-title" className="self-start bg-sand p-6">
           <h2 id="dates-title" className="text-2xl">Choose your dates</h2>
           <div role="status" className="font-semibold">
-            {asked && problem && <p className="mt-3 text-crimson">{problem}</p>}
-            {valid && !free && <p className="mt-3 text-crimson">This room isn&apos;t free from {formatDate(stay.checkIn)} to {formatDate(stay.checkOut)}. Try other dates or <Link className="link" href={`/rooms?${stayQuery(stay)}`}>see free rooms</Link>.</p>}
+            {asked && problem && <p className="mt-3 text-danger">{problem}</p>}
+            {valid && !free && <p className="mt-3 text-danger">This room isn&apos;t free from {formatDate(stay.checkIn)} to {formatDate(stay.checkOut)}. Try other dates or <Link className="link" href={`/rooms?${stayQuery(stay)}`}>see free rooms</Link>.</p>}
             {free && <p className="mt-3 text-leaf">Free on your dates: {rupees(priceStay(room.pricePaise, stay).totalPaise)} for {plural(nightsBetween(stay.checkIn, stay.checkOut), "night")}.</p>}
           </div>
           <div className="mt-5">

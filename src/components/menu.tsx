@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { hotel, links } from "@/lib/hotel";
+import { PageLink } from "./glass";
 
 /** The menu for phones and small tablets. Wider screens show the links in the bar. */
 export function Menu() {
@@ -25,16 +26,18 @@ export function Menu() {
       <button ref={button} className="tap px-5 font-semibold" aria-expanded={open} aria-controls="menu" onClick={() => setOpen(!open)}>
         {open ? "Close" : "Menu"}
       </button>
-      <nav id="menu" aria-label="Main" hidden={!open} className="absolute inset-x-0 top-full max-h-[calc(100dvh-4.5rem)] overflow-y-auto bg-ink px-5 py-6 text-white">
+      <nav id="menu" aria-label="Main" hidden={!open} className="absolute inset-x-0 top-full max-h-[calc(100dvh-4.5rem)] overflow-y-auto on-dark bg-ink px-5 py-6 text-ivory">
         <ul>
           {links.map((l) => (
-            <li key={l.href}><Link href={l.href} onClick={() => setOpen(false)} className="block py-3 font-display text-2xl font-semibold hover:text-butter">{l.label}</Link></li>
+            <li key={l.href}>{l.href.includes("#")
+              ? <Link href={l.href} onClick={() => setOpen(false)} className="block py-3 font-display text-3xl hover:text-gold">{l.label}</Link>
+              : <PageLink href={l.href} onClick={() => setOpen(false)} className="block py-3 font-display text-3xl hover:text-gold">{l.label}</PageLink>}</li>
           ))}
         </ul>
         <div className="mt-5 flex flex-wrap gap-x-8">
           {hotel.phones.map((p) => <a key={p.href} href={p.href} className="tap">{p.label}</a>)}
           <a href={hotel.whatsapp} className="tap">WhatsApp</a>
-          <Link href="/account" className="tap" onClick={() => setOpen(false)}>My bookings</Link>
+          <PageLink href="/account" className="tap" onClick={() => setOpen(false)}>My bookings</PageLink>
         </div>
       </nav>
     </div>

@@ -11,6 +11,8 @@ full or reserve with 30%, and get a confirmation email. Staff run the hotel side
 | Email | Resend |
 | PDFs | PDFKit |
 | Charts, Excel | Recharts, write-excel-file |
+| Animation | Motion |
+| Map | Google Maps, optional |
 | Tests | Vitest |
 
 ## Run it on your computer
@@ -28,6 +30,16 @@ added to a live database. The local database is `.data/db/`.
 
 Checks: `npm test`, `npm run lint`, `npm run typecheck`, `npm run build`.
 
+## The home page scene and page changes
+
+- `src/components/sunset.tsx` moves from golden hour to sunset to Dal Lake at night as the page scrolls. Its layers are made
+  from two photos by `scripts/hero.mjs`. To change them, replace `photos-original/hotel-exterior-1.jpg` or
+  `dal-lake-night.jpg` and run `npm run photos`. A new hotel photo also needs a new crop and roof outline in that script.
+- `src/components/glass.tsx` is the Glass Shatter page change. Use `PageLink` for links between main pages and plain `Link`
+  for everything else. The next page starts loading at once, and Back and Forward never use the effect.
+- Visitors who ask their device for less motion get fades instead of movement in both.
+- The night photo is "Lake Dal on a moonlit night" by Debapriya Hore, from Wikimedia Commons, released as CC0.
+
 ## Go live
 
 1. **Database.** Create a Postgres database (Neon and Supabase both work). With `DATABASE_URL` set in your
@@ -42,7 +54,9 @@ Checks: `npm test`, `npm run lint`, `npm run typecheck`, `npm run build`.
 5. **Owner and rooms.** Open `/staff/login` straight after launch and create the owner account with `STAFF_PASSWORD`.
    Then sign in, open Rooms and prices, and add each real room. A new live database has none,
    so nothing can be booked until you do.
-6. **Policies.** Read `src/app/policies/[slug]/page.tsx` and correct anything that isn't your policy.
+6. **Map.** Create a Google Maps key, limit it to your domain and the Maps JavaScript API, and set
+   `NEXT_PUBLIC_GOOGLE_MAPS_KEY` before building. Without it the home page shows directions only.
+7. **Policies.** Read `src/app/policies/[slug]/page.tsx` and correct anything that isn't your policy.
 
 ## How booking works
 

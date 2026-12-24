@@ -1,76 +1,86 @@
 @import "tailwindcss";
 
-/* Colours are taken from the building: indigo sign, butter walls, blue window trim, crimson posts. */
+/* Charcoal, ivory and muted gold. The photographs bring the rest of the colour. */
 @theme {
   --color-*: initial;
   --color-white: #ffffff;
-  --color-ink: #1f1b5c;
-  --color-shade: #16130f; /* fades over photos: neutral, so it never tints them */
-  --color-muted: #55527d;
-  --color-butter: #ffe08a;
-  --color-trim: #2b86b8;
-  --color-sky: #eaf4fa;
-  --color-line: #cfdfe9;
-  --color-crimson: #b01e30;
-  --color-crimson-dark: #8c1424;
-  --color-leaf: #1d6b43;
+  --color-ivory: #faf7f0;
+  --color-sand: #efe8db;
+  --color-line: #ddd4c4;
+  --color-ink: #23211e;
+  --color-shade: #14120f;
+  --color-muted: #686257;
+  --color-gold: #d3ad6c;      /* on charcoal and photos */
+  --color-gold-deep: #80601f; /* on ivory, where the lighter gold is too pale to read */
+  --color-danger: #a3281f;
+  --color-leaf: #2b6143;
   --font-sans: var(--font-body), system-ui, sans-serif;
-  --font-display: var(--font-heading), system-ui, sans-serif;
+  --font-display: var(--font-heading), Georgia, serif;
 }
 
 @layer base {
-  html { scroll-behavior: smooth; scroll-padding-top: 5.5rem; }
-  body { @apply bg-white font-sans text-ink antialiased; font-size: 1.0625rem; line-height: 1.6; }
-  h1, h2, h3 { @apply font-display; font-weight: 600; line-height: 1.08; letter-spacing: -0.02em; text-wrap: balance; }
+  html { scroll-behavior: smooth; scroll-padding-top: 5.5rem; background: var(--color-ivory); }
+  body { @apply bg-ivory font-sans text-ink antialiased; font-size: 1.0625rem; line-height: 1.6; }
+  /* The serif draws small letters low, so font-size-adjust brings them up to match the body font. */
+  h1, h2, h3, .font-display { @apply font-display; font-weight: 500; font-size-adjust: 0.45; font-variant-numeric: lining-nums; }
+  h1, h2, h3 { line-height: 1.05; letter-spacing: -0.012em; text-wrap: balance; }
+  h3 { font-weight: 600; }
   p { text-wrap: pretty; }
   strong { font-weight: 600; }
-  :focus-visible { outline: 3px solid var(--color-trim); outline-offset: 3px; }
+  :focus-visible { outline: 3px solid var(--color-gold-deep); outline-offset: 3px; }
+  .on-dark :focus-visible { outline-color: var(--color-gold); }
   button, summary { cursor: pointer; }
   @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 }
 
 @utility shell { width: min(74rem, 100% - 2.5rem); margin-inline: auto; }
 
-/* The hotel's windows: a shallow arch inside a painted blue frame. */
-@utility arch {
-  overflow: hidden;
-  border-radius: 50% 50% 0.5rem 0.5rem / 24% 24% 0.5rem 0.5rem;
-  border: 0.6rem solid var(--color-trim);
-}
+/* The hotel's windows: a shallow arch. */
+@utility arch { overflow: hidden; border-radius: 50% 50% 0 0 / 24% 24% 0 0; }
 
-@utility btn {
+/* Buttons fill from below like water rising in a glass. The curved top edge flattens as it arrives. */
+@utility btn-base {
+  position: relative; isolation: isolate; overflow: hidden;
   display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
-  min-height: 3rem; padding: 0.6rem 1.4rem; border-radius: 0.2rem;
-  background: var(--color-crimson); color: var(--color-white); font-weight: 600; text-align: center;
-  transition: background-color 150ms;
-  &:hover { background: var(--color-crimson-dark); }
+  min-height: 3rem; padding: 0.6rem 1.5rem; border-radius: 0.15rem; font-weight: 600; text-align: center;
+  transition: color 300ms, scale 150ms;
+  &::before {
+    content: ""; position: absolute; z-index: -1; inset: -10% -15% -60%; background: var(--fill);
+    border-radius: 50% 50% 0 0 / 3rem 3rem 0 0; translate: 0 102%;
+    transition: translate 550ms cubic-bezier(0.22, 1, 0.36, 1), border-radius 550ms;
+  }
+  @media (hover: hover) { &:hover:not(:disabled)::before { translate: 0 0; border-radius: 0; } &:hover:not(:disabled) { color: var(--fill-text); } }
+  &:active:not(:disabled) { scale: 0.98; }
   &:disabled { opacity: 0.6; cursor: wait; }
+  @media (prefers-reduced-motion: reduce) { &, &::before { transition: none; } &:active:not(:disabled) { scale: none; } }
 }
-
-@utility btn-plain {
-  display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
-  min-height: 3rem; padding: 0.6rem 1.4rem; border-radius: 0.2rem;
-  border: 2px solid currentColor; font-weight: 600;
-  &:hover { background: rgb(43 134 184 / 0.12); }
-}
-
-/* On the indigo ground, where crimson is too dark to stand out. */
-@utility btn-butter {
-  display: inline-flex; align-items: center; justify-content: center;
-  min-height: 3rem; padding: 0.6rem 1.4rem; border-radius: 0.2rem;
-  background: var(--color-butter); color: var(--color-ink); font-weight: 600;
-  &:hover { background: var(--color-white); }
-}
+@utility btn { @apply btn-base; --fill: var(--color-gold); --fill-text: var(--color-ink); background: var(--color-ink); color: var(--color-ivory); }
+@utility btn-plain { @apply btn-base; --fill: var(--color-ink); --fill-text: var(--color-ivory); box-shadow: inset 0 0 0 1.5px currentColor; }
+@utility btn-gold { @apply btn-base; --fill: var(--color-ivory); --fill-text: var(--color-ink); background: var(--color-gold); color: var(--color-ink); }
+@utility btn-light { @apply btn-base; --fill: var(--color-ivory); --fill-text: var(--color-ink); box-shadow: inset 0 0 0 1.5px currentColor; }
 
 /* Tall enough to tap, without changing how the text looks. */
-@utility tap { display: inline-flex; align-items: center; min-height: 2.75rem; &:hover { text-decoration: underline; } }
+@utility tap { display: inline-flex; align-items: center; min-height: 2.75rem; &:hover { text-decoration: underline; text-underline-offset: 0.3em; } }
 
 @utility field {
-  width: 100%; min-height: 3rem; padding: 0.6rem 0.8rem; border-radius: 0.2rem;
-  border: 1.5px solid #66758f; background: var(--color-white); color: var(--color-ink);
+  width: 100%; min-height: 3rem; padding: 0.6rem 0.8rem; border-radius: 0.15rem;
+  border: 1.5px solid #857c6d; background: var(--color-white); color: var(--color-ink);
 }
 
-@utility link { text-decoration: underline; text-underline-offset: 0.2em; font-weight: 600; &:hover { color: var(--color-crimson); } }
+@utility link { text-decoration: underline; text-underline-offset: 0.2em; font-weight: 600; &:hover { color: var(--color-gold-deep); } .on-dark &:hover { color: var(--color-gold); } }
+
+/* The home page's opening lines. Plain CSS, so they show even before JavaScript loads. */
+@utility rise {
+  animation: rise 900ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  @media (prefers-reduced-motion: reduce) { animation: none; }
+}
+@keyframes rise { from { opacity: 0; transform: translateY(1.25rem); } }
+
+/* Glass Shatter: copies of the old page, shown for about half a second. */
+.glass { position: fixed; inset: 0; z-index: 60; overflow: hidden; }
+.glass > * { position: absolute; inset: 0; }
+.glass-pane { overflow: hidden; background: var(--color-ivory); scroll-behavior: auto; scrollbar-width: none; }
+.glass-pane * { animation: none !important; transition: none !important; will-change: auto !important; }
 
 /* Two date fields share a row on phones, so give the date room to show in full. */
 @media (max-width: 480px) { input[type="date"] { padding-inline: 0.45rem; font-size: 0.95rem; } }

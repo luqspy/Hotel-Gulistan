@@ -4,6 +4,7 @@ import { useState } from "react";
 import { addDays } from "@/lib/dates";
 import { MAX_DAYS_AHEAD } from "@/lib/hotel";
 import type { Stay } from "@/lib/stay-params";
+import { useGlass } from "./glass";
 
 type Props = { today: string; stay?: Stay; action?: string; maxGuests?: number; className?: string; children?: React.ReactNode };
 
@@ -12,8 +13,19 @@ export function StayForm({ today, stay, action = "/rooms", maxGuests = 20, class
   const [checkIn, setCheckIn] = useState(stay?.checkIn ?? today);
   const [checkOut, setCheckOut] = useState(stay?.checkOut ?? addDays(today, 1));
 
+  const go = useGlass();
+
+  /** Same address the plain form would open, but without reloading the whole site. */
+  function open(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const { submitter } = event.nativeEvent as SubmitEvent;
+    const query = new URLSearchParams([...new FormData(event.currentTarget, submitter)].map(([k, v]) => [k, String(v)]));
+    const at = submitter?.getBoundingClientRect();
+    go(`${action}?${query}`, at && [at.x + at.width / 2, at.y + at.height / 2]);
+  }
+
   return (
-    <form action={action} className={`grid grid-cols-2 items-end gap-x-4 gap-y-3 ${className}`}>
+    <form action={action} onSubmit={children ? open : undefined} className={`grid grid-cols-2 items-end gap-x-4 gap-y-3 ${className}`}>
       <label className="font-semibold">
         Check-in
         <input

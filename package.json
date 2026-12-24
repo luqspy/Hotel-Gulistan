@@ -14,11 +14,12 @@
     "test": "vitest run",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx scripts/migrate.ts",
-    "photos": "node scripts/photos.mjs"
+    "photos": "node scripts/photos.mjs && node scripts/hero.mjs"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.4",
     "drizzle-orm": "^0.45.4",
+    "motion": "^15.0.3",
     "next": "^16.5.3",
     "pdfkit": "^0.21.0",
     "postgres": "^4.3.0",

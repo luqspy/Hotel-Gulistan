@@ -1,0 +1,31 @@
+import Link from "next/link";
+import { hotel } from "@/lib/hotel";
+import { ADVANCE_PERCENT } from "@/lib/pricing";
+
+const answers = [
+  ["When should I arrive?", `Before ${hotel.latestArrival}. If you're running late, call reception.`],
+  ["Is breakfast included?", "Yes, with the Deluxe Balcony Room. For the other rooms, ask reception."],
+  ["Is there hot water?", "The bathrooms have their own water heaters."],
+  ["How do I pay?", `Online, by UPI, card or netbanking. Pay in full when you book, or pay ${ADVANCE_PERCENT}% to reserve and the rest later. Taxes are already in the price.`],
+];
+
+export function GoodToKnow() {
+  return (
+    <section id="good-to-know" className="bg-sand py-16 md:py-24">
+      <div className="shell">
+        <h2 className="text-4xl md:text-5xl">Good to know</h2>
+        <dl className="mt-10 grid gap-x-16 gap-y-9 md:grid-cols-2">
+          {answers.map(([q, a]) => <div key={q}><dt className="font-display text-2xl">{q}</dt><dd className="mt-2 max-w-md">{a}</dd></div>)}
+          <div>
+            <dt className="font-display text-2xl">Can I change or cancel?</dt>
+            <dd className="mt-2 max-w-md">Call reception with your booking reference. They&apos;ll tell you what refund applies. <Link className="link" href="/policies/cancellation">Read the policy</Link></dd>
+          </div>
+          <div>
+            <dt className="font-display text-2xl">Something else?</dt>
+            <dd className="mt-2 max-w-md">Ask about Wi-Fi, parking, winter heating or getting to Dal Lake <a className="link" href={hotel.whatsapp}>on WhatsApp</a> before you book.</dd>
+          </div>
+        </dl>
+      </div>
+    </section>
+  );
+}

@@ -112,7 +112,7 @@ export default async function BookingPage({ params }: PageProps<"/staff/bookings
           )}
 
           {confirmed && b.totalPaise > 0 && balancePaise > 0 && (
-            <ActionForm key={balancePaise} action={takePayment} submit="Record payment" footerClass="sm:col-span-2" className="mt-8 grid gap-4 bg-sky p-5 sm:grid-cols-2">
+            <ActionForm key={balancePaise} action={takePayment} submit="Record payment" footerClass="sm:col-span-2" className="mt-8 grid gap-4 bg-sand p-5 sm:grid-cols-2">
               <h3 className="text-xl sm:col-span-2">Money taken at the desk</h3>
               <Id value={b.id} />
               <label className="font-semibold">Amount (₹)<input className="field mt-1 font-normal" type="number" name="amount" min={1} max={balancePaise / 100} step="0.01" defaultValue={balancePaise / 100} required /></label>

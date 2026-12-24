@@ -1,10 +1,11 @@
 import type { Metadata, Viewport } from "next";
-import { Bricolage_Grotesque, Figtree } from "next/font/google";
+import { Cormorant_Garamond, Figtree } from "next/font/google";
 import { siteUrl } from "@/lib/env";
 import { hotel } from "@/lib/hotel";
+import { Glass } from "@/components/glass";
 import "./globals.css";
 
-const heading = Bricolage_Grotesque({ subsets: ["latin"], variable: "--font-heading" });
+const heading = Cormorant_Garamond({ subsets: ["latin"], weight: ["500", "600"], variable: "--font-heading" });
 const body = Figtree({ subsets: ["latin", "latin-ext"], variable: "--font-body" });
 
 export const metadata: Metadata = {
@@ -15,12 +16,12 @@ export const metadata: Metadata = {
   twitter: { card: "summary_large_image" },
 };
 
-export const viewport: Viewport = { themeColor: "#ffe08a" };
+export const viewport: Viewport = { themeColor: "#faf7f0" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={`${heading.variable} ${body.variable}`} data-scroll-behavior="smooth">
-      <body>{children}</body>
+      <body><Glass>{children}</Glass></body>
     </html>
   );
 }

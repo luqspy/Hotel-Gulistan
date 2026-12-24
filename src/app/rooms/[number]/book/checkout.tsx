@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { StaySummary } from "@/components/stay-summary";
+import { useGlass } from "@/components/glass";
 import { rupees } from "@/lib/format";
 import { HOLD_MINUTES, hotel } from "@/lib/hotel";
 import { ADVANCE_PERCENT, dueNow, type Plan, type Price } from "@/lib/pricing";
@@ -24,7 +24,7 @@ async function send(url: string, body: object) {
 }
 
 export function Checkout({ room, stay, startPlan, startPrice, payable }: Props) {
-  const router = useRouter();
+  const go = useGlass();
   const [plan, setPlan] = useState(startPlan);
   const [price, setPrice] = useState(startPrice);
   const [code, setCode] = useState("");
@@ -59,7 +59,7 @@ export function Checkout({ room, stay, startPlan, startPrice, payable }: Props) 
     setBusy("booking");
     setError("");
     const { result, error } = await send("/api/bookings", { ...form, ...stay, roomId: room.id, plan, couponCode: applied || undefined, expectedPaise: price.totalPaise });
-    if (result) return router.push(`/booking/${result.token}`);
+    if (result) return go(`/booking/${result.token}`);
     setError(error!);
     setBusy("");
   }
@@ -80,14 +80,14 @@ export function Checkout({ room, stay, startPlan, startPrice, payable }: Props) 
         <fieldset className="mt-3 grid gap-3">
           <legend className="mb-3 font-display text-2xl font-semibold">How would you like to pay?</legend>
           {plans.map(([value, label, text]) => (
-            <label key={value} className="flex cursor-pointer gap-4 rounded-sm border-2 border-line p-4 has-checked:border-ink has-checked:bg-sky">
+            <label key={value} className="flex cursor-pointer gap-4 rounded-sm border-2 border-line p-4 has-checked:border-ink has-checked:bg-sand">
               <input type="radio" name="plan" value={value} checked={plan === value} onChange={() => setPlan(value)} className="mt-1 size-5 shrink-0" />
               <span><strong>{label}</strong><span className="block">{text}</span></span>
             </label>
           ))}
         </fieldset>
       </div>
-      <aside className="self-start bg-sky p-6">
+      <aside className="self-start bg-sand p-6">
         <StaySummary title={room.title} {...stay} price={price} couponCode={applied}
           after={[["To pay today", rupees(now)], ...(later ? [["To pay later", rupees(later)] as [string, string]] : [])]} />
         <div className="mt-5">
@@ -101,7 +101,7 @@ export function Checkout({ room, stay, startPlan, startPrice, payable }: Props) 
                   onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (code.trim()) void applyCoupon(); } }} aria-describedby="coupon-note" />
                 <button type="button" className="btn-plain" disabled={!code.trim() || busy !== ""} onClick={applyCoupon}>{busy === "coupon" ? "Checking…" : "Apply"}</button>
               </div>
-              <p id="coupon-note" role="status" className="mt-2 font-semibold text-crimson">{couponNote}</p>
+              <p id="coupon-note" role="status" className="mt-2 font-semibold text-danger">{couponNote}</p>
             </>
           )}
         </div>
@@ -109,7 +109,7 @@ export function Checkout({ room, stay, startPlan, startPrice, payable }: Props) 
           By continuing you agree to the <Link className="link" href="/policies/terms">booking terms</Link> and{" "}
           <Link className="link" href="/policies/cancellation">cancellation policy</Link>. We hold the room for {HOLD_MINUTES} minutes while you pay.
         </p>
-        {error && <p role="alert" className="mt-4 font-semibold text-crimson">{error}</p>}
+        {error && <p role="alert" className="mt-4 font-semibold text-danger">{error}</p>}
         {payable ? <button className="btn mt-5 w-full" disabled={busy !== ""}>{busy === "booking" ? "Holding your room…" : "Continue to payment"}</button>
           : <p className="mt-5 font-semibold">Online payment isn&apos;t available right now. Please call <a className="link" href={hotel.phones[0].href}>{hotel.phones[0].label}</a> to book.</p>}
       </aside>

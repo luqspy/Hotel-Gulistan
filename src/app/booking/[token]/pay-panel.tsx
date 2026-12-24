@@ -77,7 +77,7 @@ export function PayPanel(props: Props) {
       new window.Razorpay!({
         key: props.razorpayKey, order_id: due.orderId, amount: due.amountPaise, currency: "INR",
         name: hotel.name, description: props.description, prefill: props.prefill,
-        theme: { color: "#1f1b5c" }, ...(props.secondsLeft === undefined ? {} : { timeout: props.secondsLeft }),
+        theme: { color: "#23211e" }, ...(props.secondsLeft === undefined ? {} : { timeout: props.secondsLeft }),
         handler: verify,
         modal: { ondismiss: () => { setState("ready"); setMessage(dismissed); } },
       }).open();

@@ -70,12 +70,12 @@ export default async function Dashboard() {
       </div>
 
       {unsent.n > 0 && (
-        <form action={retryEmails} className="mt-6 bg-butter p-4">
+        <form action={retryEmails} className="mt-6 bg-sand p-4">
           <strong>{plural(unsent.n, "email")} not sent.</strong> <button className="link ml-2">Try sending again</button>
         </form>
       )}
       {owed.length > 0 && (
-        <section className="mt-6 bg-butter p-4">
+        <section className="mt-6 bg-sand p-4">
           <h2 className="text-xl">Refunds to settle</h2>
           <ul className="mt-2">{owed.map(({ payment: p, booking: b }) => <li key={p.id}><Link className="tap link" href={`/staff/bookings/${b.id}`}>{b.reference}</Link> · {b.guestName} · {rupees(p.amountPaise)}, {p.method === "razorpay" ? states[p.status] : "to hand back"}</li>)}</ul>
         </section>

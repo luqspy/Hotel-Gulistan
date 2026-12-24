@@ -31,6 +31,7 @@ const policies: Record<string, { title: string; sections: [string, string][] }> 
       ["What we collect", "Your name, email, phone number, stay dates and any note you add. We use them to manage your booking and contact you about it."],
       ["Who processes it", "Razorpay handles payments and Resend delivers our emails. Card and bank details go straight to Razorpay and never reach us."],
       ["Cookies", "We set a cookie to keep you signed in to your bookings, and none for advertising or tracking. Razorpay may set its own when you open the payment window."],
+      ...(process.env.NEXT_PUBLIC_GOOGLE_MAPS_KEY ? [["The map", "The map on our home page comes from Google. It loads when you scroll near it, and Google may then receive your IP address and set its own cookies."] as [string, string]] : []),
       ["Your details", `To see, correct or delete your details, call reception on ${phones}.`],
     ],
   },

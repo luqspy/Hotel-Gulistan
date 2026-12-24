@@ -111,7 +111,7 @@ export default async function BookingPage({ params }: PageProps<"/booking/[token
             </>
           )}
         </div>
-        <aside className="self-start bg-sky p-6">
+        <aside className="self-start bg-sand p-6">
           <StaySummary title={title} guests={b.guests} checkIn={b.checkIn} checkOut={b.checkOut} price={b} couponCode={b.couponCode} after={lines} />
         </aside>
       </div>

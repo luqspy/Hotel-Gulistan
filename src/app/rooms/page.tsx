@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Image from "next/image";
-import Link from "next/link";
+import { PageLink } from "@/components/glass";
+import { GoodToKnow } from "@/components/good-to-know";
 import { Page } from "@/components/site";
 import { StayForm } from "@/components/stay-form";
 import { getDb } from "@/db";
@@ -23,7 +24,7 @@ export default async function Rooms({ searchParams }: PageProps<"/rooms">) {
 
   return (
     <Page>
-      <div className="bg-butter py-10">
+      <div className="bg-sand py-10">
         <div className="shell">
           <h1 className="text-4xl md:text-5xl">Rooms</h1>
           <div className="mt-7 rounded-sm bg-white p-5 sm:p-7">
@@ -32,7 +33,7 @@ export default async function Rooms({ searchParams }: PageProps<"/rooms">) {
         </div>
       </div>
       <div className="shell min-h-80 py-12">
-        {asked && problem && <p role="alert" className="text-lg font-semibold text-crimson">{problem}</p>}
+        {asked && problem && <p role="alert" className="text-lg font-semibold text-danger">{problem}</p>}
         <h2 className="text-2xl">
           {searched
             ? `${rooms.length ? `${plural(rooms.length, "room")} free` : "Nothing free"}, ${formatDate(stay.checkIn)} to ${formatDate(stay.checkOut)}`
@@ -53,7 +54,7 @@ export default async function Rooms({ searchParams }: PageProps<"/rooms">) {
                 {main ? <Image src={main.photo} alt={main.alt} placeholder="blur" sizes="(min-width: 768px) 18rem, 100vw" className="aspect-[4/3] w-full object-cover" /> : <div className="hidden md:block" />}
                 <div>
                   <p className="font-semibold text-muted">Room {room.number}</p>
-                  <h3 className="text-2xl"><Link className="hover:underline" href={searched ? `${page}?${stayQuery(stay)}` : page}>{room.name}</Link></h3>
+                  <h3 className="text-2xl"><PageLink className="hover:underline" href={searched ? `${page}?${stayQuery(stay)}` : page}>{room.name}</PageLink></h3>
                   <p className="mt-2 max-w-md">{room.description}</p>
                   <p className="mt-2 text-muted">{[`Sleeps ${room.maxGuests}`, ...room.facilities].join(" · ")}</p>
                 </div>
@@ -62,8 +63,8 @@ export default async function Rooms({ searchParams }: PageProps<"/rooms">) {
                   <p className="text-muted">{searched ? `${rupees(priceStay(room.pricePaise, stay).totalPaise)} for ${plural(nights, "night")}, taxes included` : "Taxes included"}</p>
                   <p className={`mt-1 font-semibold ${searched ? "text-leaf" : "text-muted"}`}>{searched ? "Free on your dates" : "Choose dates to see if it’s free"}</p>
                   <div className="mt-4 flex gap-3 md:justify-end">
-                    <Link className="btn" href={checkout("full")}>Book now<span className="sr-only">, room {room.number}</span></Link>
-                    <Link className="btn-plain" href={checkout("advance")}>Reserve now<span className="sr-only">, room {room.number}</span></Link>
+                    <PageLink className="btn" href={checkout("full")}>Book now<span className="sr-only">, room {room.number}</span></PageLink>
+                    <PageLink className="btn-plain" href={checkout("advance")}>Reserve now<span className="sr-only">, room {room.number}</span></PageLink>
                   </div>
                 </div>
               </li>
@@ -72,6 +73,7 @@ export default async function Rooms({ searchParams }: PageProps<"/rooms">) {
         </ul>
         {!searched && !rooms.length && <p className="mt-6 text-lg">Rooms can&apos;t be booked online yet. Please call <a className="link" href={hotel.phones[0].href}>{hotel.phones[0].label}</a>.</p>}
       </div>
+      <GoodToKnow />
     </Page>
   );
 }

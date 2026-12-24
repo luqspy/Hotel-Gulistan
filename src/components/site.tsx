@@ -1,36 +1,42 @@
 import Link from "next/link";
 import { hotel, links } from "@/lib/hotel";
+import { PageLink } from "./glass";
+import { HomeHeader } from "./home-header";
 import { Logo } from "./logo";
 import { Menu } from "./menu";
 
-export function Header() {
+/** Links to other pages shatter; links to a place on the home page just go there. */
+export function NavLink({ href, ...props }: { href: string; className?: string; children: React.ReactNode; onClick?: () => void }) {
+  return href.includes("#") ? <Link href={href} {...props} /> : <PageLink href={href} {...props} />;
+}
+
+function Bar({ home }: { home?: boolean }) {
   return (
-    <header className="sticky top-0 z-20 bg-butter">
-      <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-30 focus:bg-white focus:p-3">Skip to content</a>
+    <>
+      <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-30 focus:bg-white focus:p-3 focus:text-ink">Skip to content</a>
       <div className="grid min-h-18 grid-cols-[1fr_auto_1fr] items-center">
         <div>
           <Menu />
           <nav aria-label="Main" className="hidden gap-7 pl-10 font-semibold lg:flex">
-            {links.map((l) => <Link key={l.href} href={l.href} className="tap whitespace-nowrap">{l.label}</Link>)}
+            {links.map((l) => <NavLink key={l.href} href={l.href} className="tap whitespace-nowrap">{l.label}</NavLink>)}
           </nav>
         </div>
         <Logo />
         <div className="flex items-center justify-end gap-8 self-stretch font-semibold">
-          <Link href="/account" className="tap hidden whitespace-nowrap lg:inline-flex">My bookings</Link>
-          <a href={hotel.phones[0].href} className="tap hidden whitespace-nowrap 2xl:inline-flex">{hotel.phones[0].label}</a>
-          <Link href="/rooms" className="flex items-center self-stretch bg-crimson px-5 text-white hover:bg-crimson-dark lg:px-9">Book<span className="sr-only sm:not-sr-only">&nbsp;a room</span></Link>
+          <PageLink href="/account" className={`tap whitespace-nowrap max-lg:hidden ${home ? "lg:mr-10" : ""}`}>My bookings</PageLink>
+          {!home && <PageLink href="/rooms" className="flex items-center self-stretch bg-ink px-5 text-ivory transition-colors hover:bg-gold hover:text-ink lg:px-9">Book<span className="sr-only sm:not-sr-only">&nbsp;a room</span></PageLink>}
         </div>
       </div>
-    </header>
+    </>
   );
 }
 
 export function Footer() {
   return (
-    <footer className="border-t border-white/20 bg-ink text-white">
-      <div className="shell grid gap-8 py-14 md:grid-cols-[1.5fr_1fr_1fr]">
+    <footer className="on-dark border-t border-white/15 bg-ink text-ivory">
+      <div className="shell grid gap-8 py-14 md:grid-cols-[1.5fr_1fr_1fr_1fr]">
         <div>
-          <p className="font-display text-2xl font-bold text-butter">{hotel.name}</p>
+          <p className="font-display text-3xl text-gold">{hotel.name}</p>
           <address className="mt-3 not-italic">{hotel.street}<br />{hotel.area}<br />{hotel.region}</address>
         </div>
         <ul>
@@ -39,20 +45,24 @@ export function Footer() {
           <li><a className="tap" href={hotel.maps}>Directions</a></li>
         </ul>
         <ul>
-          <li><Link className="tap" href="/account">My bookings</Link></li>
+          {links.map((l) => <li key={l.href}><NavLink className="tap" href={l.href}>{l.label}</NavLink></li>)}
+          <li><PageLink className="tap" href="/account">My bookings</PageLink></li>
+        </ul>
+        <ul>
           <li><Link className="tap" href="/policies/cancellation">Cancellations and refunds</Link></li>
           <li><Link className="tap" href="/policies/terms">Booking terms</Link></li>
           <li><Link className="tap" href="/policies/privacy">Privacy</Link></li>
         </ul>
       </div>
+      <p className="shell border-t border-white/15 py-5 text-ivory/75">© 2026 Suhaffinity. All Rights Reserved.</p>
     </footer>
   );
 }
 
-export function Page({ children }: { children: React.ReactNode }) {
+export function Page({ children, home }: { children: React.ReactNode; home?: boolean }) {
   return (
     <>
-      <Header />
+      {home ? <HomeHeader><Bar home /></HomeHeader> : <header className="sticky top-0 z-20 border-b border-line bg-ivory"><Bar /></header>}
       <main id="main">{children}</main>
       <Footer />
     </>
