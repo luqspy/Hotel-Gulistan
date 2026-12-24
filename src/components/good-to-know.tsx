@@ -1,10 +1,11 @@
 import Link from "next/link";
-import { hotel } from "@/lib/hotel";
+import { rupees } from "@/lib/format";
+import { EXTRA_BEDDING_PAISE, hotel } from "@/lib/hotel";
 import { ADVANCE_PERCENT } from "@/lib/pricing";
 
 const answers = [
   ["When should I arrive?", `Before ${hotel.latestArrival}. If you're running late, call reception.`],
-  ["More than two people?", "Every room sleeps two. For more, ask reception before you book and we'll provide extra bedding."],
+  ["More than two people?", `Every room sleeps two. For more, ask reception before you book and we'll provide extra bedding, at ${rupees(EXTRA_BEDDING_PAISE)} a night for each one.`],
   ["Is breakfast included?", "Ask reception before you book."],
   ["Is there hot water?", "The bathrooms have their own water heaters."],
   ["How do I pay?", `Online, by UPI, card or netbanking. Pay in full when you book, or pay ${ADVANCE_PERCENT}% to reserve and the rest later. Taxes are already in the price.`],

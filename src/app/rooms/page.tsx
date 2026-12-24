@@ -9,7 +9,7 @@ import { beddingRequest } from "@/lib/bedding";
 import { freeRooms, listRooms } from "@/lib/bookings";
 import { formatDate, nightsBetween, today } from "@/lib/dates";
 import { plural, rupees } from "@/lib/format";
-import { hotel } from "@/lib/hotel";
+import { EXTRA_BEDDING_PAISE, hotel } from "@/lib/hotel";
 import { ADVANCE_PERCENT, priceStay } from "@/lib/pricing";
 import { photosOf } from "@/lib/rooms";
 import { readStay, stayQuery } from "@/lib/stay-params";
@@ -45,7 +45,7 @@ export default async function Rooms({ searchParams }: PageProps<"/rooms">) {
           {searched && !rooms.length
             ? <>No room is free on every night. Try other dates or call <a className="link" href={hotel.phones[0].href}>{hotel.phones[0].label}</a>.</>
             : needsBedding
-            ? <>For {plural(stay.guests, "guest")}, ask us for extra bedding before you book, or book more than one room.</>
+            ? <>For {plural(stay.guests, "guest")}, ask us for extra bedding before you book ({rupees(EXTRA_BEDDING_PAISE)} a night for each one, on top of the room price), or book more than one room.</>
             : <>Book now and pay in full, or reserve with {ADVANCE_PERCENT}% and pay the rest later.</>}
         </p>
         <ul className="mt-6 divide-y divide-line">

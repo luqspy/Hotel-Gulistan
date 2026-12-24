@@ -23,6 +23,9 @@ type Business = { legalName?: string; email?: string; gstin?: string; grievanceO
  */
 export const business: Business = {};
 
+/** Charged for each extra bedding, every night. Reception adds it to the booking when it agrees a request. */
+export const EXTRA_BEDDING_PAISE = 800_00;
+
 export const HOLD_MINUTES = 15;
 export const MAX_NIGHTS = 30;
 export const MAX_DAYS_AHEAD = 365;
