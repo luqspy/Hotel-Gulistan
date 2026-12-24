@@ -38,7 +38,7 @@ function guestMessage(d: Details, kind: Kind, payment?: Payment): Message {
     case "cancelled":
       return { subject: `Your booking is cancelled: ${b.reference}`, heading: "Your booking is cancelled", intro: `${b.guestName}, your booking is cancelled. If a refund is due, we'll email you again when it's sent.` };
     case "refunded":
-      return { subject: `Your refund is on its way: ${b.reference}`, heading: "Your refund is on its way", intro: `${b.guestName}, we have refunded ${amount} to the way you paid. Your bank decides how soon it appears.` };
+      return { subject: `${payment?.method === "razorpay" ? "Your refund is on its way" : "You have been refunded"}: ${b.reference}`, heading: payment?.method === "razorpay" ? "Your refund is on its way" : "You have been refunded", intro: payment?.method === "razorpay" ? `${b.guestName}, we have refunded ${amount} to the way you paid. Your bank decides how soon it appears.` : `${b.guestName}, reception has refunded your ${amount}.` };
   }
 }
 
@@ -108,7 +108,7 @@ export async function queueEmails(tx: Pick<Db, "insert">, d: Details, kind: Kind
   }
   const staff = process.env.HOTEL_EMAIL;
   if (staff && kind !== "cancelled" && kind !== "refunded") {
-    const link = { label: "Open staff page", url: `${siteUrl()}/staff` };
+    const link = { label: "Open booking", url: `${siteUrl()}/staff/bookings/${b.id}` };
     rows.push({ bookingId: b.id, kind: `staff-${name}`, recipient: staff, ...render(d, kind, staffMessage(d, kind, payment), link, payment) });
   }
   if (rows.length) await tx.insert(emails).values(rows).onConflictDoNothing();
@@ -123,7 +123,7 @@ async function attachments(db: Db, email: typeof emails.$inferSelect): Promise<A
   const details = await findById(db, email.bookingId);
   if (!details || details.booking.status !== "confirmed") return [];
   const { reference } = details.booking;
-  const payment = receivedPayments(details.payments).find((p) => p.status === "paid" && (p.kind === "balance") === (email.kind === "guest-balance"));
+  const payment = receivedPayments(details.payments).findLast((p) => p.status === "paid" && (p.kind === "balance") === (email.kind === "guest-balance"));
   return [
     { filename: `${reference}-confirmation.pdf`, content: await confirmationPdf(details) },
     ...(payment ? [{ filename: `${reference}-receipt.pdf`, content: await receiptPdf(details, payment) }] : []),

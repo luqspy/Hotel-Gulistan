@@ -4,7 +4,7 @@ import type { BookingDetails } from "./bookings";
 import { formatDate, nightsBetween } from "./dates";
 import { plural } from "./format";
 import { brand, hotel } from "./hotel";
-import { paymentStatus } from "./status";
+import { methods, paymentStatus } from "./status";
 
 // PDFKit's built-in Helvetica covers Western European letters only and has no ₹, hence INR.
 const money = (paise: number) =>
@@ -95,8 +95,9 @@ export async function confirmationPdf(d: BookingDetails) {
 
 /** Payments that really reached us, oldest first. Their order gives each receipt its number. */
 export const receivedPayments = (list: Payment[]) =>
-  list.filter((p) => p.paidAt && p.paymentId).sort((a, b) => a.paidAt!.getTime() - b.paidAt!.getTime());
+  list.filter((p) => p.paidAt).sort((a, b) => a.paidAt!.getTime() - b.paidAt!.getTime());
 
+const reference = (p: Payment) => p.paymentId ?? (p.note && printable(p.note) ? p.note : "");
 const purposes = { full: "Full payment", advance: "Advance payment", balance: "Balance payment" };
 
 export async function receiptPdf(d: BookingDetails, payment: Payment) {
@@ -114,9 +115,9 @@ export async function receiptPdf(d: BookingDetails, payment: Payment) {
       {
         heading: "Payment",
         rows: [
-          ["For", purposes[payment.kind]], ["Amount", money(payment.amountPaise), true], ["Paid through", "Razorpay"],
-          ["Transaction reference", payment.paymentId!], ["Status", status, true],
-          ...(payment.status === "refunded" ? [["Refunded", `${moment(payment.refundedAt!)} IST`] as Row, ["Refund reference", payment.refundId ?? ""] as Row] : []),
+          ["For", purposes[payment.kind]], ["Amount", money(payment.amountPaise), true], ["Paid through", payment.method === "razorpay" ? "Razorpay" : `${methods[payment.method]} at reception`],
+          ...(reference(payment) ? [["Transaction reference", reference(payment)] as Row] : []), ["Status", status, true],
+          ...(payment.status === "refunded" ? [["Refunded", `${moment(payment.refundedAt!)} IST`] as Row, ...(payment.refundId ? [["Refund reference", payment.refundId] as Row] : [])] : []),
         ],
       },
       {

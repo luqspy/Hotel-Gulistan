@@ -4,9 +4,11 @@ import type { Db } from "@/db";
 import { bookings, coupons, customers, payments, rooms, type Booking, type Coupon, type Payment, type Room } from "@/db/schema";
 import { queueEmails } from "./email";
 import { HOLD_MINUTES } from "./hotel";
+import { rupees } from "./format";
 import { couponProblem, dueNow, priceStay, type Plan } from "./pricing";
 
 type Tx = Pick<Db, "select" | "selectDistinct" | "insert" | "update">;
+export type DeskMethod = Exclude<Payment["method"], "razorpay">;
 type Stay = { checkIn: string; checkOut: string };
 
 export class BookingError extends Error {}
@@ -147,13 +149,20 @@ export function createWebBooking(db: Db, input: WebBooking, now = new Date()) {
   );
 }
 
-/** Phone, walk-in and travel-site bookings: confirmed at once, with no online payment. */
-export function createStaffBooking(db: Db, input: NewBooking, now = new Date()) {
+/** Phone, walk-in and travel-site bookings: confirmed at once. Without a total, the money is handled elsewhere. */
+export const createStaffBooking = (db: Db, input: NewBooking & { totalPaise?: number }, now = new Date()) => insertConfirmed(db, input, "staff", now);
+
+/** Shuts a room for repairs. cancelBooking opens it again. */
+export const createClosure = (db: Db, input: Stay & { roomId: string; reason: string }, now = new Date()) =>
+  insertConfirmed(db, { roomId: input.roomId, checkIn: input.checkIn, checkOut: input.checkOut, guests: 0, guestName: input.reason }, "closure", now);
+
+function insertConfirmed(db: Db, input: NewBooking & { totalPaise?: number }, source: "staff" | "closure", now: Date) {
+  const { totalPaise = 0, ...details } = input;
   return refusingOverlap(
     db.transaction(async (tx) => {
       await claimRoom(tx, input, now);
       const [booking] = await tx.insert(bookings).values({
-        ...input, plan: "full", subtotalPaise: 0, totalPaise: 0, status: "confirmed", source: "staff", confirmedAt: now,
+        ...details, plan: "full", subtotalPaise: totalPaise, totalPaise, status: "confirmed", source, confirmedAt: now,
         token: randomBytes(24).toString("base64url"),
         reference: newReference(),
       }).returning();
@@ -171,6 +180,60 @@ export async function addPayment(db: Tx, bookingId: string, payment: Pick<Paymen
 
 export const paidSoFar = (list: Pick<Payment, "status" | "amountPaise">[]) =>
   list.reduce((sum, p) => (p.status === "paid" ? sum + p.amountPaise : sum), 0);
+
+/** Money taken at the desk. It can't be more than what is still owed. */
+export async function recordDeskPayment(db: Db, id: string, input: { amountPaise: number; method: DeskMethod; note?: string }, now = new Date()) {
+  return db.transaction(async (tx) => {
+    const { booking, room, all } = await lockWithPayments(tx, id);
+    if (booking.status !== "confirmed") throw new BookingError("Payments can only be added to a confirmed booking.");
+    if (!booking.totalPaise) throw new BookingError("This booking has no price, so there is nothing to record against.");
+    const paid = paidSoFar(all);
+    const owed = booking.totalPaise - paid;
+    if (input.amountPaise > owed) throw new BookingError(owed ? `Only ${rupees(owed)} is still owed.` : "This booking is already paid in full.");
+    const kind = paid ? "balance" : input.amountPaise === booking.totalPaise ? "full" : "advance";
+    const [payment] = await tx.insert(payments).values({ bookingId: id, ...input, kind, status: "paid", paidAt: now }).returning();
+    // The guest's "fully paid" email, once nothing is left.
+    if (kind === "balance" && input.amountPaise === owed) await queueEmails(tx, { booking, room, paidPaise: booking.totalPaise }, "balance", payment);
+    return payment;
+  });
+}
+
+async function lockWithPayments(tx: Tx, id: string) {
+  const [booking] = await tx.select().from(bookings).where(eq(bookings.id, id)).for("update");
+  if (!booking) throw new BookingError("Booking not found.");
+  const [room] = await tx.select().from(rooms).where(eq(rooms.id, booking.roomId));
+  return { booking, room, all: await tx.select().from(payments).where(eq(payments.bookingId, id)) };
+}
+
+/** Takes back a desk payment that was typed in by mistake. Online payments can only be refunded. */
+export async function voidDeskPayment(db: Db, paymentId: string) {
+  const [payment] = await db.update(payments).set({ status: "void", paidAt: null })
+    .where(and(eq(payments.id, paymentId), ne(payments.method, "razorpay"), eq(payments.status, "paid"))).returning();
+  if (!payment) throw new BookingError("Only a payment taken at the desk can be removed.");
+  return payment;
+}
+
+/** Records that staff handed desk money back to the guest. */
+export async function settleDeskRefund(db: Db, paymentId: string, now = new Date()) {
+  return db.transaction(async (tx) => {
+    const payment = await claimRefund(tx as unknown as Db, paymentId);
+    if (payment.method === "razorpay") throw new BookingError("That payment was made online, so refund it through Razorpay.");
+    await finishRefund(tx as unknown as Db, paymentId, { id: null, done: true }, now);
+    return payment;
+  });
+}
+
+export type Edit = { guestName: string; phone: string | null; guests: number; notes: string | null };
+
+/** Dates, room and price aren't editable: cancel and book again, so the price and availability rules always apply. */
+export async function editBooking(db: Db, id: string, edit: Edit) {
+  return db.transaction(async (tx) => {
+    const [before] = await tx.select().from(bookings).where(eq(bookings.id, id)).for("update");
+    if (before?.status !== "confirmed" || before.source === "closure") throw new BookingError("Only a confirmed booking can be changed.");
+    await tx.update(bookings).set(edit).where(eq(bookings.id, id));
+    return before;
+  });
+}
 
 /** Frees the room. The order stays on file, so a payment already on its way is still matched. */
 export async function releaseHold(db: Db, token: string) {
@@ -251,7 +314,7 @@ export async function claimRefund(db: Db, paymentId: string) {
  * Records what Razorpay said about a refund. done: false means its bank is still working on it;
  * a webhook reports the outcome later, and may even arrive first or correct a timeout.
  */
-export async function finishRefund(db: Db, paymentId: string, refund: { id: string; done: boolean } | "failed", now = new Date()) {
+export async function finishRefund(db: Db, paymentId: string, refund: { id: string | null; done: boolean } | "failed", now = new Date()) {
   await db.transaction(async (tx) => {
     const from = refund === "failed" ? (["refund_pending", "refunded"] as const) : refund.done ? (["refund_pending", "refund_failed"] as const) : (["refund_pending"] as const);
     const [payment] = await tx.update(payments)

@@ -1,102 +1,112 @@
-import { and, asc, count, desc, eq, gte, inArray, lt, notInArray, sql } from "drizzle-orm";
+import { asc, count, eq, inArray } from "drizzle-orm";
 import Link from "next/link";
-import { ActionForm } from "@/components/action-form";
+import { BookingFilters } from "@/components/booking-filters";
 import { getDb } from "@/db";
-import { bookings, emails, payments, rooms, type Booking, type Payment } from "@/db/schema";
-import { paidSoFar, paymentsFor } from "@/lib/bookings";
+import { bookings, emails, payments, rooms } from "@/db/schema";
 import { formatDate, today } from "@/lib/dates";
+import { snapshot } from "@/lib/desk";
 import { plural, rupees } from "@/lib/format";
-import { requireStaff } from "@/lib/staff";
-import { cancel, refund, retryEmails } from "../actions";
+import { can, requireStaff } from "@/lib/staff";
+import { retryEmails } from "../actions";
 
-type Row = { booking: Booking; room: string; payments: Payment[] };
+type Coming = Awaited<ReturnType<typeof snapshot>>["arrivals"];
 
-const kinds = { full: "Full payment", advance: "Advance", balance: "Balance" };
-const states = { created: "", paid: "paid", refund_due: "to refund", refund_pending: "refund being processed by Razorpay", refund_failed: "refund failed", refunded: "refunded" };
-
-function BookingRow({ booking: b, room, payments }: Row) {
-  const paid = paidSoFar(payments);
-  const balance = b.status === "confirmed" ? b.totalPaise - paid : 0;
-  const status = { held: "Waiting for payment", expired: "Not confirmed", cancelled: "Cancelled", confirmed: b.source === "staff" ? "Added by staff" : balance > 0 ? "Reserved" : "Paid in full" }[b.status];
-  return (
-    <li className="grid gap-x-8 gap-y-2 py-5 md:grid-cols-[1.1fr_1.2fr_1.2fr]">
-      <div>
-        <p className="font-semibold">{formatDate(b.checkIn)} to {formatDate(b.checkOut)}</p>
-        <p>{room}, {plural(b.guests, "guest")}</p>
-      </div>
-      <div className="min-w-0 break-words">
-        <p className="font-semibold">{b.guestName}</p>
-        <p>{b.phone && <a className="link" href={`tel:${b.phone.replace(/[^\d+]/g, "")}`}>{b.phone}</a>} {b.email}</p>
-        {b.notes && <p className="text-muted">{b.notes}</p>}
-      </div>
-      <div>
-        <p><strong>{b.reference}</strong> · {status}</p>
-        {b.source === "web" && <p>Total {rupees(b.totalPaise)}{b.couponCode && ` with ${b.couponCode}`}{balance > 0 && <strong>, {rupees(balance)} still to pay</strong>}</p>}
-        {payments.filter((p) => p.paidAt).map((p) => (
-          <div key={p.id}>
-            <p className="text-muted">{kinds[p.kind]} {rupees(p.amountPaise)}, {states[p.status]}</p>
-            {(["refund_due", "refund_failed"].includes(p.status) || (p.status === "paid" && b.status === "cancelled")) && (
-              <ActionForm action={refund} plain submit={`Refund ${rupees(p.amountPaise)}`} confirm={`Refund ${rupees(p.amountPaise)} to ${b.guestName}? This can't be undone.`}>
-                <input type="hidden" name="id" value={p.id} />
-              </ActionForm>
-            )}
-          </div>
-        ))}
-        {b.status === "confirmed" && paid > 0 && (
-          <ActionForm action={cancel} plain submit="Cancel and refund" confirm={`Cancel ${b.guestName}'s booking and refund ${rupees(paid)}? This can't be undone.`}>
-            <input type="hidden" name="id" value={b.id} /><input type="hidden" name="refund" value="yes" />
-          </ActionForm>
-        )}
-        {b.status === "confirmed" && (
-          <ActionForm action={cancel} plain submit={paid > 0 ? "Cancel without refund" : "Cancel"} confirm={`Cancel ${b.guestName}'s booking${paid > 0 ? " without a refund" : ""}?`}>
-            <input type="hidden" name="id" value={b.id} />
-          </ActionForm>
-        )}
-      </div>
-    </li>
-  );
-}
-
-function List({ title, rows, empty }: { title: string; rows: Row[]; empty?: string }) {
-  if (!rows.length && !empty) return null;
+function Figures({ title, items }: { title: string; items: [label: string, value: string | number, note?: string][] }) {
   return (
     <section className="mt-10">
       <h2 className="text-2xl">{title}</h2>
-      {rows.length ? <ul className="mt-2 divide-y divide-line">{rows.map((r) => <BookingRow key={r.booking.id} {...r} />)}</ul> : <p className="mt-2">{empty}</p>}
+      <dl className="mt-4 grid grid-cols-2 gap-x-8 border-t border-line md:grid-cols-4">
+        {items.map(([label, value, note]) => (
+          <div key={label} className="flex flex-col border-b border-line py-4">
+            <dt className="text-muted">{label}</dt>
+            <dd className="font-display text-3xl font-semibold">{value}</dd>
+            {note && <dd className="mt-1 text-muted">{note}</dd>}
+          </div>
+        ))}
+      </dl>
     </section>
   );
 }
 
-export default async function Desk() {
-  await requireStaff();
+function Coming({ title, rows, date, empty }: { title: string; rows: Coming; date: "checkIn" | "checkOut"; empty: string }) {
+  return (
+    <section>
+      <h2 className="text-2xl">{title}</h2>
+      {!rows.length && <p className="mt-3">{empty}</p>}
+      <ul className="mt-3 divide-y divide-line">
+        {rows.map(({ booking: b, room, paidPaise }) => (
+          <li key={b.id} className="flex items-start justify-between gap-4 py-3">
+            <div className="min-w-0">
+              <Link className="link break-words" href={`/staff/bookings/${b.id}`}>{b.guestName}</Link>
+              <p>Room {room.number}, {plural(b.guests, "guest")}</p>
+              {b.totalPaise > paidPaise && <p className="font-semibold">{rupees(b.totalPaise - paidPaise)} to collect</p>}
+            </div>
+            <p className="shrink-0 text-right">{b[date] === today() ? <strong>Today</strong> : formatDate(b[date])}</p>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+export default async function Dashboard() {
+  const me = await requireStaff();
   const db = await getDb();
-  const query = () => db.select({ booking: bookings, room: sql<string>`${rooms.number} || ' · ' || ${rooms.name}` }).from(bookings).innerJoin(rooms, eq(bookings.roomId, rooms.id)).$dynamic();
-  const owing = db.select({ id: payments.bookingId }).from(payments).where(inArray(payments.status, ["refund_due", "refund_pending", "refund_failed"]));
-  const [refunds, current, past, cancelled, [unsent]] = await Promise.all([
-    query().where(inArray(bookings.id, owing)).orderBy(asc(bookings.createdAt)),
-    query().where(and(eq(bookings.status, "confirmed"), gte(bookings.checkOut, today()))).orderBy(asc(bookings.checkIn)).limit(300),
-    query().where(and(eq(bookings.status, "confirmed"), lt(bookings.checkOut, today()))).orderBy(desc(bookings.checkIn)).limit(50),
-    query().where(and(eq(bookings.status, "cancelled"), notInArray(bookings.id, owing))).orderBy(desc(bookings.cancelledAt)).limit(50),
+  const manager = can(me, "manager");
+  const [now, owed, [unsent], allRooms] = await Promise.all([
+    snapshot(db),
+    db.select({ payment: payments, booking: bookings }).from(payments).innerJoin(bookings, eq(payments.bookingId, bookings.id))
+      .where(inArray(payments.status, ["refund_due", "refund_pending", "refund_failed"])).orderBy(asc(payments.createdAt)).limit(100),
     db.select({ n: count() }).from(emails).where(inArray(emails.status, ["pending", "failed"])),
+    db.select({ number: rooms.number, name: rooms.name }).from(rooms).orderBy(asc(rooms.sort), asc(rooms.number)),
   ]);
-  const paid = await paymentsFor(db, [...refunds, ...current, ...past, ...cancelled].map((r) => r.booking.id));
-  const withPayments = (rows: Omit<Row, "payments">[]): Row[] => rows.map((r) => ({ ...r, payments: paid.filter((p) => p.bookingId === r.booking.id) }));
+  const states = { refund_due: "to refund", refund_failed: "refund failed", refund_pending: "being processed by Razorpay" } as Record<string, string>;
 
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="text-4xl">Bookings</h1>
+        <h1 className="text-4xl">{formatDate(today())}</h1>
         <Link className="btn" href="/staff/new">Add a booking</Link>
       </div>
+
       {unsent.n > 0 && (
-        <form action={retryEmails} className="mt-6 rounded-lg bg-butter p-4">
+        <form action={retryEmails} className="mt-6 bg-butter p-4">
           <strong>{plural(unsent.n, "email")} not sent.</strong> <button className="link ml-2">Try sending again</button>
         </form>
       )}
-      <List title="Refunds to settle" rows={withPayments(refunds)} />
-      <List title="Staying now and arriving" rows={withPayments(current)} empty="No upcoming bookings yet." />
-      <List title="Recently cancelled" rows={withPayments(cancelled)} />
-      <List title="Past stays" rows={withPayments(past)} />
+      {owed.length > 0 && (
+        <section className="mt-6 bg-butter p-4">
+          <h2 className="text-xl">Refunds to settle</h2>
+          <ul className="mt-2">{owed.map(({ payment: p, booking: b }) => <li key={p.id}><Link className="tap link" href={`/staff/bookings/${b.id}`}>{b.reference}</Link> · {b.guestName} · {rupees(p.amountPaise)}, {p.method === "razorpay" ? states[p.status] : "to hand back"}</li>)}</ul>
+        </section>
+      )}
+
+      <Figures title="Rooms tonight" items={[
+        ["Total rooms", now.rooms], ["Available", now.available], ["Occupied", now.occupied, "Guests already staying"], ["Reserved", now.reserved, "Arriving today"],
+        ...(now.closed ? [["Closed", now.closed, "For repairs, or not on the website"] as [string, number, string]] : []),
+      ]} />
+
+      <div className="mt-12 grid gap-x-16 gap-y-12 md:grid-cols-2">
+        <Coming title={`Checking in, next ${now.daysAhead} days`} rows={now.arrivals} date="checkIn" empty="Nobody is due to arrive." />
+        <Coming title={`Checking out, next ${now.daysAhead} days`} rows={now.departures} date="checkOut" empty="Nobody is due to leave." />
+      </div>
+
+      <Figures title="All time" items={[
+        ["Total bookings", now.bookings, "Confirmed and cancelled"], ["Cancelled", now.cancelled],
+        ["Outstanding payments", rupees(now.owedPaise), "On confirmed bookings"],
+        ...(manager ? [["Total revenue", rupees(now.revenuePaise), "Money received and kept"] as [string, string, string]] : []),
+      ]} />
+
+      {manager && (
+        <section className="mt-12" id="parameters">
+          <h2 className="text-2xl">Parameters for Excel export</h2>
+          <p className="mt-2 max-w-xl">Leave a box empty to include everything. The file holds guests&apos; contact details, so keep it safe.</p>
+          <form action="/staff/export" className="mt-4 grid items-end gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <BookingFilters rooms={allRooms} />
+            <button className="btn">Download Excel file</button>
+          </form>
+        </section>
+      )}
     </>
   );
 }

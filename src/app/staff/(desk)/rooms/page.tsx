@@ -1,11 +1,12 @@
-import { asc } from "drizzle-orm";
+import { and, asc, eq, gt } from "drizzle-orm";
 import { ActionForm } from "@/components/action-form";
 import { getDb } from "@/db";
-import { rooms as roomTable, type Room } from "@/db/schema";
+import { bookings, rooms as roomTable, type Room } from "@/db/schema";
+import { addDays, formatDate, today } from "@/lib/dates";
 import { rupees } from "@/lib/format";
 import { photoChoices } from "@/lib/rooms";
 import { requireStaff } from "@/lib/staff";
-import { saveRoom } from "../../actions";
+import { closeRoom, openRoom, saveRoom } from "../../actions";
 
 function RoomForm({ room: r }: { room?: Room }) {
   return (
@@ -28,8 +29,11 @@ function RoomForm({ room: r }: { room?: Room }) {
 }
 
 export default async function Rooms() {
-  await requireStaff();
-  const rooms = await (await getDb()).select().from(roomTable).orderBy(asc(roomTable.sort), asc(roomTable.number));
+  await requireStaff("manager");
+  const db = await getDb();
+  const closures = await db.select({ booking: bookings, number: roomTable.number }).from(bookings).innerJoin(roomTable, eq(bookings.roomId, roomTable.id))
+    .where(and(eq(bookings.source, "closure"), eq(bookings.status, "confirmed"), gt(bookings.checkOut, today()))).orderBy(asc(bookings.checkIn));
+  const rooms = await db.select().from(roomTable).orderBy(asc(roomTable.sort), asc(roomTable.number));
   return (
     <>
       <h1 className="text-4xl">Rooms and prices</h1>
@@ -44,6 +48,29 @@ export default async function Rooms() {
       </div>
       <h2 className="mt-12 text-2xl">Add a room</h2>
       <RoomForm key={rooms.length} />
+
+      <section id="closures" className="mt-12 border-t border-line pt-10">
+        <h2 className="text-2xl">Close a room for repairs</h2>
+        <p className="mt-3 max-w-xl">Nobody can book the room for those nights. Any booking already there stays, so move or cancel it first.</p>
+        {closures.length > 0 && (
+          <ul className="mt-6 divide-y divide-line border-y border-line">
+            {closures.map(({ booking: c, number }) => (
+              <li key={c.id} className="flex flex-wrap items-baseline justify-between gap-x-8 gap-y-2 py-4">
+                <p><strong>{number}</strong> · {formatDate(c.checkIn)}, reopens {formatDate(c.checkOut)} · {c.guestName}</p>
+                <ActionForm action={openRoom} plain submit="Open again" confirm={`Open room ${number} again?`}><input type="hidden" name="id" value={c.id} /></ActionForm>
+              </li>
+            ))}
+          </ul>
+        )}
+        {rooms.length > 0 && (
+          <ActionForm key={closures.length} action={closeRoom} submit="Close room" footerClass="sm:col-span-2" className="mt-6 grid max-w-3xl gap-5 sm:grid-cols-2">
+            <label className="font-semibold">Room<select className="field mt-1 font-normal" name="roomId">{rooms.map((r) => <option key={r.id} value={r.id}>{r.number} · {r.name}</option>)}</select></label>
+            <label className="font-semibold">Reason<input className="field mt-1 font-normal" name="reason" minLength={2} maxLength={100} required /></label>
+            <label className="font-semibold">First night closed<input className="field mt-1 font-normal" type="date" name="checkIn" min={today()} defaultValue={today()} required /></label>
+            <label className="font-semibold">Reopens on<input className="field mt-1 font-normal" type="date" name="checkOut" min={addDays(today(), 1)} defaultValue={addDays(today(), 1)} required /></label>
+          </ActionForm>
+        )}
+      </section>
     </>
   );
 }

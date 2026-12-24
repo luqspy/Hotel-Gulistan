@@ -73,7 +73,7 @@ export default async function BookingPage({ params }: PageProps<"/booking/[token
                 It&apos;s held for you until{" "}
                 <strong>{new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit", timeZone: hotel.timeZone }).format(expires)}</strong> Srinagar time.
               </p>
-              <PayPanel {...shared} orderId={first.orderId} failure={first.failure} amountPaise={first.amountPaise} secondsLeft={secondsLeft} />
+              <PayPanel {...shared} orderId={first.orderId ?? undefined} failure={first.failure} amountPaise={first.amountPaise} secondsLeft={secondsLeft} />
             </>
           )}
           {["held", "expired"].includes(b.status) && !payable && !lost && (

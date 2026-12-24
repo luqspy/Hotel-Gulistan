@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { hotel, links } from "@/lib/hotel";
+import { Logo } from "./logo";
 import { Menu } from "./menu";
 
 export function Header() {
@@ -13,7 +14,7 @@ export function Header() {
             {links.map((l) => <Link key={l.href} href={l.href} className="tap whitespace-nowrap">{l.label}</Link>)}
           </nav>
         </div>
-        <Link href="/" className="py-3 text-center font-display text-[min(1.65rem,6.2vw)] font-bold leading-none tracking-tight">{hotel.name}</Link>
+        <Logo />
         <div className="flex items-center justify-end gap-8 self-stretch font-semibold">
           <Link href="/account" className="tap hidden whitespace-nowrap lg:inline-flex">My bookings</Link>
           <a href={hotel.phones[0].href} className="tap hidden whitespace-nowrap 2xl:inline-flex">{hotel.phones[0].label}</a>

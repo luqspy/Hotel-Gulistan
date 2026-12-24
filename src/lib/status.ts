@@ -1,14 +1,16 @@
 import type { Booking, Payment } from "@/db/schema";
 
-type Money = { booking: Pick<Booking, "status" | "totalPaise" | "source">; payments: Pick<Payment, "status" | "amountPaise">[] };
+export const methods: Record<Payment["method"], string> = { razorpay: "Razorpay", cash: "Cash", upi: "UPI", card: "Card", bank: "Bank transfer" };
 
-/** One plain phrase for where the money stands, used on the site, in emails and in PDFs. */
+type Money = { booking: Pick<Booking, "status" | "totalPaise">; payments: Pick<Payment, "status" | "amountPaise">[] };
+
+/** One plain phrase for where the money stands, used on the site, in PDFs and in Excel. src/lib/desk.ts says the same in SQL. */
 export function paymentStatus({ booking, payments }: Money) {
   const some = (...states: Payment["status"][]) => payments.some((p) => states.includes(p.status));
   if (booking.status === "confirmed") {
     const paid = payments.reduce((n, p) => (p.status === "paid" ? n + p.amountPaise : n), 0);
-    if (booking.source === "staff") return "Arranged with reception";
-    return paid >= booking.totalPaise ? "Paid in full" : "Advance paid";
+    if (!booking.totalPaise) return "Arranged with reception";
+    return paid >= booking.totalPaise ? "Paid in full" : paid ? "Advance paid" : "Not paid";
   }
   if (some("refund_due", "refund_pending", "refund_failed")) return "Refund being processed";
   if (some("refunded")) return "Refunded";

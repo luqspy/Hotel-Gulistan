@@ -80,7 +80,8 @@ export const bookings = pgTable(
     /** After the discount. */
     totalPaise: integer("total_paise").notNull(),
     status: text({ enum: ["held", "confirmed", "expired", "cancelled"] }).notNull(),
-    source: text({ enum: ["web", "staff"] }).notNull(),
+    /** closure: a room shut for repairs. Kept here so the no_overlap rule covers it; guestName is the reason. */
+    source: text({ enum: ["web", "staff", "closure"] }).notNull(),
     holdExpiresAt: at("hold_expires_at"),
     createdAt: at("created_at").notNull().defaultNow(),
     confirmedAt: at("confirmed_at"),
@@ -101,10 +102,15 @@ export const payments = pgTable(
     bookingId: uuid("booking_id").notNull().references(() => bookings.id),
     kind: text({ enum: ["full", "advance", "balance"] }).notNull(),
     amountPaise: integer("amount_paise").notNull(),
-    orderId: text("order_id").notNull().unique(),
+    /** razorpay, or how the money was taken at the desk. */
+    method: text({ enum: ["razorpay", "cash", "upi", "card", "bank"] }).notNull().default("razorpay"),
+    /** Razorpay's order. Empty for money taken at the desk. */
+    orderId: text("order_id").unique(),
     paymentId: text("payment_id").unique(),
-    /** refund_due: money we have but owe back, e.g. it arrived after the room was sold. */
-    status: text({ enum: ["created", "paid", "refund_due", "refund_pending", "refund_failed", "refunded"] }).notNull().default("created"),
+    /** What staff wrote down, such as a UPI reference. */
+    note: text(),
+    /** void: a desk payment entered by mistake. refund_due: money we have but owe back, e.g. it arrived after the room was sold. */
+    status: text({ enum: ["created", "paid", "refund_due", "refund_pending", "refund_failed", "refunded", "void"] }).notNull().default("created"),
     /** Why the last attempt failed, in Razorpay's words. */
     failure: text(),
     refundId: text("refund_id"),
@@ -112,7 +118,7 @@ export const payments = pgTable(
     paidAt: at("paid_at"),
     refundedAt: at("refunded_at"),
   },
-  (t) => [index("payments_booking").on(t.bookingId), check("payments_amount", sql`${t.amountPaise} >= 100`)],
+  (t) => [index("payments_booking").on(t.bookingId), check("payments_amount", sql`${t.amountPaise} >= 100`), check("payments_order", sql`${t.method} <> 'razorpay' or ${t.orderId} is not null`)],
 );
 
 /** One row for each address asking to sign in. Asking again replaces the code. */
@@ -151,6 +157,41 @@ export const emails = pgTable(
   (t) => [unique("emails_once").on(t.bookingId, t.kind)],
 );
 
+/** People who can sign in at /staff. What each role may do is in src/lib/staff.ts. */
+export const staff = pgTable("staff", {
+  id: uuid().primaryKey().defaultRandom(),
+  name: text().notNull(),
+  /** Always lower case. */
+  email: text().notNull().unique(),
+  passwordHash: text("password_hash").notNull(),
+  role: text({ enum: ["reception", "manager", "owner"] }).notNull(),
+  active: boolean().notNull().default(true),
+  createdAt: at("created_at").notNull().defaultNow(),
+});
+
+export const staffSessions = pgTable("staff_sessions", {
+  /** A hash, so a copy of this table can't be used to sign in. */
+  tokenHash: text("token_hash").primaryKey(),
+  staffId: uuid("staff_id").notNull().references(() => staff.id),
+  expiresAt: at("expires_at").notNull(),
+});
+
+/** Who changed what. The site only ever adds to this. */
+export const auditLog = pgTable(
+  "audit_log",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    at: at("at").notNull().defaultNow(),
+    staffId: uuid("staff_id").references(() => staff.id),
+    /** Kept as text, so the record still reads properly if the person is renamed. */
+    staffName: text("staff_name").notNull(),
+    action: text().notNull(),
+    detail: text().notNull().default(""),
+    bookingId: uuid("booking_id").references(() => bookings.id),
+  },
+  (t) => [index("audit_log_at").on(t.at), index("audit_log_booking").on(t.bookingId)],
+);
+
 export const rateLimits = pgTable("rate_limits", {
   key: text().primaryKey(),
   count: integer().notNull(),
@@ -162,3 +203,4 @@ export type Coupon = typeof coupons.$inferSelect;
 export type Booking = typeof bookings.$inferSelect;
 export type Customer = typeof customers.$inferSelect;
 export type Payment = typeof payments.$inferSelect;
+export type Staff = typeof staff.$inferSelect;

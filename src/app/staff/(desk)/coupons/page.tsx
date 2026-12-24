@@ -29,7 +29,7 @@ function CouponForm({ coupon: c }: { coupon?: Coupon }) {
 }
 
 export default async function Coupons() {
-  await requireStaff();
+  await requireStaff("manager");
   const db = await getDb();
   const [coupons, used] = await Promise.all([
     db.select().from(couponTable).orderBy(asc(couponTable.code)),

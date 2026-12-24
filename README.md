@@ -1,7 +1,7 @@
 # Hotel Gulistan
 
 Website for Hotel Gulistan, Dalgate, Srinagar. Guests check dates, pick a numbered room, pay in
-full or reserve with 30%, and get a confirmation email. Staff manage bookings, refunds, rooms and coupons at `/staff`.
+full or reserve with 30%, and get a confirmation email. Staff run the hotel side at `/staff`.
 
 | Part | Choice |
 |---|---|
@@ -10,6 +10,7 @@ full or reserve with 30%, and get a confirmation email. Staff manage bookings, r
 | Payments | Razorpay (UPI, cards, netbanking) |
 | Email | Resend |
 | PDFs | PDFKit |
+| Charts, Excel | Recharts, write-excel-file |
 | Tests | Vitest |
 
 ## Run it on your computer
@@ -19,8 +20,8 @@ npm install
 npm run dev
 ```
 
-Copy `.env.example` to `.env.local` first if you don't have one, and fill in `STAFF_PASSWORD` and
-`SESSION_SECRET`. Nothing else is needed: without other keys, the site uses a local database in `.data/`,
+Copy `.env.example` to `.env.local` first if you don't have one, and fill in
+`STAFF_PASSWORD`. You need Node 24.7 or newer. Nothing else is needed: without other keys, the site uses a local database in `.data/`,
 and saves emails and their PDFs as files in `.data/outbox/`. Nothing can be paid until you add
 Razorpay test keys (`rzp_test_...`), which are free and move no real money. It starts with three sample rooms, S1 to S3, which are never
 added to a live database. The local database is `.data/db/`.
@@ -38,7 +39,8 @@ Checks: `npm test`, `npm run lint`, `npm run typecheck`, `npm run build`.
 3. **Resend.** Verify your domain and create an API key. `EMAIL_FROM` must use that domain.
 4. **Hosting.** Import the repository on Vercel, or any host that runs Node, and set every variable in
    `.env.example` except `LOCAL_DEMO`.
-5. **Rooms.** Sign in at `/staff`, open Rooms and prices, and add each real room. A new live database has none,
+5. **Owner and rooms.** Open `/staff/login` straight after launch and create the owner account with `STAFF_PASSWORD`.
+   Then sign in, open Rooms and prices, and add each real room. A new live database has none,
    so nothing can be booked until you do.
 6. **Policies.** Read `src/app/policies/[slug]/page.tsx` and correct anything that isn't your policy.
 
@@ -55,11 +57,25 @@ Checks: `npm test`, `npm run lint`, `npm run typecheck`, `npm run build`.
   webhook, whichever comes first. Repeats are harmless.
 - If a payment arrives after the hold ended, the booking is confirmed when the room and coupon are still free.
   Otherwise it appears under "Refunds to settle" on the staff page.
+- Money taken at the desk is recorded on the booking. It counts towards the balance and revenue, and its refunds are
+  handed back by staff and marked as done.
+- A room closed for repairs is a booking row with source `closure`, so the same no-overlap rule protects it. Closures
+  are left out of lists, counts, charts and Excel.
 - Phone, walk-in and travel-site bookings must be added at `/staff/new`, or the website may sell the same room.
 - Guests sign in at `/account` with a six-digit code sent to the email they booked with. A booking opens only
   for that guest, or in the browser that made it for 7 days. Knowing its address isn't enough.
 - Confirmation and receipt PDFs are made from the database when asked for, and are attached to emails.
 - Emails that fail stay queued, and the staff page offers to send them again.
+
+## Staff accounts
+
+- Each person has their own account and one role. Reception handles bookings, desk payments and cancelling without a
+  refund. Managers also handle refunds, rooms, prices, coupons, charts and Excel. Owners also manage staff accounts and
+  see the change record. The rules are checked on the server for every page and action.
+- Clicking the hotel's name five times quickly opens the staff sign-in. That is only a shortcut, not protection.
+- Passwords are stored as Argon2id hashes, using Node's built-in version. Sessions last 12 hours and end at once when an
+  account is switched off or gets a new password.
+- There is no "forgot password" email. An owner sets a new password for anyone else, so keep two owner accounts.
 
 ## Where things are
 
@@ -67,6 +83,8 @@ Checks: `npm test`, `npm run lint`, `npm run typecheck`, `npm run build`.
 - `src/lib/rooms.ts`: room photo sets
 - `src/lib/pricing.ts`: the 30% rule and discounts
 - `src/lib/bookings.ts`: availability, holds, confirmation, cancellation
+- `src/lib/staff.ts`: staff roles, passwords, sessions and the change record
+- `src/lib/desk.ts`: figures, search and chart data for staff
 - `src/lib/customer.ts`: guest sign-in codes and sessions
 - `src/lib/pdf.ts`: confirmation and receipt PDFs
 - `photos-original/`: full-size photos. `npm run photos` makes the web versions listed in `scripts/photos.mjs`

@@ -1,0 +1,307 @@
+import { and, desc, eq } from "drizzle-orm";
+import { beforeAll, beforeEach, expect, test, vi } from "vitest";
+import { openLocal, type Db } from "@/db";
+import { auditLog, bookings, coupons, customers, payments, rooms, staff, staffSessions, type Room } from "@/db/schema";
+import * as accounts from "@/app/staff/account-actions";
+import * as desk from "@/app/staff/actions";
+import { GET as download } from "@/app/staff/export/route";
+import { createStaffBooking, findById, freeRooms } from "@/lib/bookings";
+import { addDays, today } from "@/lib/dates";
+import { exportRows, readFilters, searchBookings, snapshot, trends } from "@/lib/desk";
+import { currentStaff, passwordMatches, type Role } from "@/lib/staff";
+import { paymentStatus } from "@/lib/status";
+
+const browser = vi.hoisted(() => ({ jar: new Map<string, string>(), ip: 0, refunds: [] as string[], refuse: false }));
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ "x-forwarded-for": `10.0.0.${browser.ip}` }),
+  cookies: async () => ({
+    get: (name: string) => (browser.jar.has(name) ? { name, value: browser.jar.get(name)! } : undefined),
+    set: (name: string, value: string) => void browser.jar.set(name, value),
+    delete: (name: string) => void browser.jar.delete(name),
+  }),
+}));
+vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+vi.mock("next/navigation", () => ({ redirect: (to: string) => { throw new Error(`to ${to}`); } }));
+vi.mock("@/lib/email", async (original) => ({ ...(await original<object>()), deliver: async () => {} }));
+vi.mock("@/lib/payments", async (original) => ({
+  ...(await original<object>()),
+  refundPayment: async (id: string) => { if (browser.refuse) throw new Error("no"); browser.refunds.push(id); return { id: `rfnd_${id}`, done: true }; },
+}));
+
+let db: Db;
+let room: Room;
+const jars = {} as Record<Role, Map<string, string>>;
+const PASSWORD = "correct horse battery";
+const form = (values: Record<string, string | number>) => {
+  const f = new FormData();
+  for (const [k, v] of Object.entries(values)) f.set(k, String(v));
+  return f;
+};
+const as = (role?: Role) => { browser.jar = role ? jars[role] : new Map(); };
+const day = (n: number) => addDays(today(), n);
+const latest = async () => (await db.select().from(auditLog).orderBy(desc(auditLog.at)).limit(1))[0];
+
+beforeAll(async () => {
+  vi.stubEnv("STAFF_PASSWORD", "setup password 1");
+  db = await openLocal();
+  (globalThis as unknown as { gulistanDb: Promise<Db> }).gulistanDb = Promise.resolve(db);
+  [room] = await db.select().from(rooms).orderBy(rooms.sort);
+
+  const owner = { name: "Olive", email: "Owner@Example.com", password: PASSWORD };
+  as();
+  expect((await accounts.setUp({}, form({ ...owner, setup: "guess" }))).error).toMatch(/setup password/);
+  expect((await accounts.setUp({}, form({ ...owner, setup: "setup password 1", password: "short" }))).error).toMatch(/12 characters/);
+  await expect(accounts.setUp({}, form({ ...owner, setup: "setup password 1" }))).rejects.toThrow("to /staff");
+  jars.owner = browser.jar;
+  for (const role of ["manager", "reception"] as const) {
+    as("owner");
+    expect((await accounts.addStaff({}, form({ name: role, email: `${role}@example.com`, password: PASSWORD, role }))).done).toBeTruthy();
+    as();
+    await expect(accounts.login({}, form({ email: ` ${role.toUpperCase()}@example.com`, password: PASSWORD }))).rejects.toThrow("to /staff");
+    jars[role] = browser.jar;
+  }
+}, 60_000);
+beforeEach(() => { browser.ip += 1; browser.refuse = false; });
+
+async function paidOnline(checkIn: number, status: "paid" | "refund_due" = "paid") {
+  const [customer] = await db.insert(customers).values({ email: `g${checkIn}@example.com` }).returning();
+  const [b] = await db.insert(bookings).values({
+    token: `t${checkIn}`, reference: `GUL-${checkIn}`, roomId: room.id, customerId: customer.id, checkIn: day(checkIn), checkOut: day(checkIn + 1), guests: 2,
+    guestName: "Web Guest", email: customer.email, phone: "+91 98765 43210", plan: "advance", subtotalPaise: 300000, totalPaise: 300000, status: "confirmed", source: "web", confirmedAt: new Date(),
+  }).returning();
+  const [p] = await db.insert(payments).values({ bookingId: b.id, kind: "advance", amountPaise: 90000, orderId: `o${checkIn}`, paymentId: `pay_${checkIn}`, status, paidAt: new Date() }).returning();
+  return { booking: b, payment: p };
+}
+
+test("setup works once, and passwords are stored only as Argon2id", async () => {
+  as();
+  expect((await accounts.setUp({}, form({ name: "Eve", email: "eve@example.com", password: PASSWORD, setup: "setup password 1" }))).error).toMatch(/already an owner/);
+  const people = await db.select().from(staff);
+  expect(people).toHaveLength(3);
+  for (const p of people) {
+    expect(p.passwordHash).toMatch(/^argon2id\$/);
+    expect(p.passwordHash).not.toContain(PASSWORD);
+  }
+  expect(await passwordMatches(PASSWORD, people[0].passwordHash)).toBe(true);
+  expect(await passwordMatches(`${PASSWORD}.`, people[0].passwordHash)).toBe(false);
+  // The database holds a hash of the session, never the cookie itself.
+  const cookie = [...jars.owner.values()][0];
+  expect((await db.select().from(staffSessions)).some((s) => s.tokenHash === cookie)).toBe(false);
+});
+
+test("guessing gets the same answer for everyone, then is stopped", async () => {
+  as();
+  const wrong = await accounts.login({}, form({ email: "owner@example.com", password: "wrong wrong wrong" }));
+  expect(await accounts.login({}, form({ email: "nobody@example.com", password: "wrong wrong wrong" }))).toEqual(wrong);
+  // From a different computer each time, one account still locks.
+  let last: desk.FormState = {};
+  for (let i = 0; i < 11; i++) { browser.ip += 1; last = await accounts.login({}, form({ email: "target@example.com", password: "x" })); }
+  expect(last.error).toMatch(/Too many/);
+});
+
+test("every action checks who is asking", async () => {
+  const none = form({});
+  const levels: [Role, ((s: desk.FormState, f: FormData) => Promise<desk.FormState>)[]][] = [
+    ["reception", [desk.cancel, desk.takePayment, desk.editDetails, desk.addBooking, accounts.changePassword]],
+    ["manager", [desk.refund, desk.removePayment, desk.closeRoom, desk.openRoom, desk.saveRoom, desk.saveCoupon, desk.deleteCoupon]],
+    ["owner", [accounts.addStaff, accounts.updateStaff]],
+  ];
+  const order: Role[] = ["reception", "manager", "owner"];
+  for (const [needed, actions] of levels) {
+    for (const action of actions) {
+      as();
+      await expect(action({}, none), action.name).rejects.toThrow("to /staff/login");
+      for (const role of order) {
+        as(role);
+        if (order.indexOf(role) < order.indexOf(needed)) await expect(action({}, none), `${role} ${action.name}`).rejects.toThrow(/to \/staff$/);
+        else expect((await action({}, none)).error, `${role} ${action.name}`).toBeTruthy();
+      }
+    }
+  }
+  as("reception");
+  await expect(desk.cancel({}, form({ id: crypto.randomUUID(), refund: "yes" }))).rejects.toThrow(/to \/staff$/);
+  await expect(download(new Request("http://localhost/staff/export"))).rejects.toThrow(/to \/staff$/);
+  as();
+  await expect(download(new Request("http://localhost/staff/export"))).rejects.toThrow("to /staff/login");
+  await expect(desk.retryEmails()).rejects.toThrow("to /staff/login");
+});
+
+test("switching someone off, or a new password, ends their session at once", async () => {
+  as("owner");
+  await accounts.addStaff({}, form({ name: "Temp", email: "temp@example.com", password: PASSWORD, role: "manager" }));
+  const [temp] = await db.select().from(staff).where(eq(staff.email, "temp@example.com"));
+  const signIn = async (password: string) => { as(); await accounts.login({}, form({ email: temp.email, password })).catch(() => {}); return browser.jar; };
+  const jar = await signIn(PASSWORD);
+  expect((await currentStaff())?.id).toBe(temp.id);
+
+  as("owner");
+  await accounts.updateStaff({}, form({ id: temp.id, role: "reception", active: "on" }));
+  browser.jar = jar;
+  await expect(desk.saveRoom({}, form({}))).rejects.toThrow(/to \/staff$/); // the new role applies already
+  as("owner");
+  await accounts.updateStaff({}, form({ id: temp.id, role: "reception", active: "on", password: "another long password" }));
+  browser.jar = jar;
+  expect(await currentStaff()).toBeNull();
+  const again = await signIn("another long password");
+  expect((await currentStaff())?.id).toBe(temp.id);
+  as("owner");
+  await accounts.updateStaff({}, form({ id: temp.id, role: "reception" }));
+  expect((await latest()).detail).toBe("switched off");
+  browser.jar = again;
+  expect(await currentStaff()).toBeNull();
+  await signIn("another long password");
+  expect(await currentStaff()).toBeNull();
+
+  as("owner");
+  const me = (await currentStaff())!;
+  expect((await accounts.updateStaff({}, form({ id: me.id, role: "reception" }))).error).toMatch(/another owner/);
+});
+
+test("desk money: never more than is owed, counted in the balance, and recorded", async () => {
+  as("reception");
+  const { booking } = await paidOnline(20);
+  const pay = (amount: number) => desk.takePayment({}, form({ id: booking.id, amount, method: "cash" }));
+  expect((await pay(2101)).error).toMatch(/Only ₹2,100/);
+  expect((await pay(0)).error).toBeTruthy();
+  expect((await pay(-5)).error).toBeTruthy();
+  expect((await pay(100)).done).toBeTruthy();
+  // Two people pressing the button together can't both take the last ₹2,000.
+  const both = await Promise.all([pay(2000), pay(2000)]);
+  expect(both.filter((r) => r.done)).toHaveLength(1);
+  const found = (await findById(db, booking.id))!;
+  expect([found.balancePaise, paymentStatus(found)]).toEqual([0, "Paid in full"]);
+  expect(await latest()).toMatchObject({ staffName: "reception", action: "Took a payment at the desk", detail: "₹2,000, Cash", bookingId: booking.id });
+
+  as("manager");
+  const online = found.payments.find((p) => p.method === "razorpay")!;
+  expect((await desk.removePayment({}, form({ id: online.id }))).error).toMatch(/desk/);
+  await desk.removePayment({}, form({ id: found.payments.find((p) => p.amountPaise === 10000)!.id }));
+  expect((await findById(db, booking.id))!.balancePaise).toBe(10000);
+});
+
+test("cancelling with a refund sends online money back and leaves desk money to hand over", async () => {
+  as("manager");
+  const { booking } = await paidOnline(22);
+  await desk.takePayment({}, form({ id: booking.id, amount: 500, method: "upi", note: "UPI-1" }));
+  expect((await desk.cancel({}, form({ id: booking.id, refund: "yes" }))).done).toMatch(/refunded online.*hand back ₹500/);
+  expect(browser.refunds).toEqual(["pay_22"]);
+  let list = (await findById(db, booking.id))!.payments;
+  expect(list.map((p) => [p.method, p.status])).toEqual([["razorpay", "refunded"], ["upi", "refund_due"]]);
+  const cash = list[1].id;
+  expect((await desk.refund({}, form({ id: cash }))).done).toMatch(/handed back/);
+  expect((await desk.refund({}, form({ id: cash }))).error).toBeTruthy(); // not twice
+  expect(browser.refunds).toHaveLength(1);
+  list = (await findById(db, booking.id))!.payments;
+  expect(list[1].status).toBe("refunded");
+
+  browser.refuse = true;
+  const other = await paidOnline(24);
+  expect((await desk.cancel({}, form({ id: other.booking.id, refund: "yes" }))).error).toMatch(/didn't go through/);
+  expect((await latest()).action).toMatch(/failed/);
+});
+
+test("a closed room can't be booked until it is opened, and isn't counted as a booking", async () => {
+  as("manager");
+  const stay = { checkIn: day(40), checkOut: day(45) };
+  const before = await snapshot(db);
+  expect((await desk.closeRoom({}, form({ roomId: room.id, reason: "Painting", ...stay }))).done).toBeTruthy();
+  expect((await freeRooms(db, stay)).some((r) => r.id === room.id)).toBe(false);
+  as("reception");
+  expect((await desk.addBooking({}, form({ roomId: room.id, guests: 1, guestName: "Late", phone: "", notes: "", total: "", ...stay }))).error).toMatch(/just taken/);
+  const [closure] = await db.select().from(bookings).where(eq(bookings.source, "closure"));
+  expect((await desk.cancel({}, form({ id: closure.id }))).error).toMatch(/Rooms and prices/); // reception can't reopen it
+  expect((await snapshot(db)).bookings).toBe(before.bookings);
+  expect((await searchBookings(db, { q: "Painting" })).total).toBe(0);
+  as("manager");
+  expect((await desk.openRoom({}, form({ id: closure.id }))).done).toBeTruthy();
+  expect((await freeRooms(db, stay)).some((r) => r.id === room.id)).toBe(true);
+});
+
+test("the change record says what changed, and a refused change leaves no line", async () => {
+  as("manager");
+  const values = { id: room.id, number: room.number, name: room.name, description: room.description, facilities: room.facilities.join("\n"), maxGuests: 2, photoSet: "lime", sort: 1, active: "on" };
+  await desk.saveRoom({}, form({ ...values, price: 3200 }));
+  expect(await latest()).toMatchObject({ action: "Changed room S1", detail: "price from ₹3,000 to ₹3,200" });
+  const lines = (await db.select().from(auditLog)).length;
+  await desk.saveRoom({}, form({ ...values, price: 3200 }));
+  expect((await desk.saveRoom({}, form({ ...values, number: "S2", price: 3200 }))).error).toMatch(/already a room/);
+  expect(await db.select().from(auditLog)).toHaveLength(lines);
+
+  await desk.saveCoupon({}, form({ code: "winter", kind: "percent", value: 10, min: "", maxDiscount: "", expiresOn: "", usageLimit: "", perCustomerLimit: "", active: "on" }));
+  const [coupon] = await db.select().from(coupons);
+  await desk.deleteCoupon({}, form({ id: coupon.id }));
+  expect((await latest()).action).toBe("Deleted coupon WINTER");
+});
+
+test("search and filters find the right bookings, and payment status matches the rest of the site", async () => {
+  await createStaffBooking(db, { roomId: room.id, checkIn: day(50), checkOut: day(51), guests: 1, guestName: "100% O'Brien", phone: "0194 555 0101" });
+  await createStaffBooking(db, { roomId: room.id, checkIn: day(52), checkOut: day(53), guests: 1, guestName: "Priced", totalPaise: 200000 });
+  const { rows } = await searchBookings(db, {});
+  for (const r of rows) expect(r.money, r.booking.reference).toBe(paymentStatus((await findById(db, r.booking.id))!));
+  expect(new Set(rows.map((r) => r.money)).size).toBeGreaterThanOrEqual(4);
+
+  const names = async (query: Record<string, string>) => (await searchBookings(db, readFilters(query))).rows.map((r) => r.booking.guestName);
+  expect(await names({ q: "100%" })).toEqual(["100% O'Brien"]);
+  expect(await names({ q: "%" })).toEqual(["100% O'Brien"]);
+  expect(await names({ q: "'; drop table bookings; --" })).toEqual([]);
+  expect(await names({ q: "01945550101" })).toEqual(["100% O'Brien"]);
+  expect(await names({ q: "98765-43210", from: day(20), to: day(20) })).toEqual(["Web Guest"]);
+  expect(await names({ q: "UPI-1", status: "cancelled" })).toEqual(["Web Guest"]);
+  expect(await names({ money: "Not paid", status: "confirmed" })).toEqual(["Priced"]);
+  expect(await names({ room: "S2" })).toEqual([]);
+  expect(readFilters({ status: "constructor", money: "x", from: "2026-02-31", q: ["a", "b"] })).toEqual({});
+});
+
+test("a hold that ran out shows as unpaid in time, not as waiting", async () => {
+  const [b] = await db.insert(bookings).values({ token: "old", reference: "GUL-OLD", roomId: room.id, checkIn: day(60), checkOut: day(61), guests: 1, guestName: "Gone", plan: "full", subtotalPaise: 100, totalPaise: 100, status: "held", source: "web", holdExpiresAt: new Date(Date.now() - 1000) }).returning();
+  expect((await searchBookings(db, { status: "expired" })).rows.map((r) => r.booking.id)).toEqual([b.id]);
+  expect((await searchBookings(db, { status: "held" })).total).toBe(0);
+});
+
+test("dashboard rooms always add up, and money matches the payments", async () => {
+  const all = await db.select().from(rooms).orderBy(rooms.sort);
+  await createStaffBooking(db, { roomId: all[0].id, checkIn: day(-1), checkOut: day(1), guests: 1, guestName: "Here" });
+  await createStaffBooking(db, { roomId: all[1].id, checkIn: day(0), checkOut: day(2), guests: 1, guestName: "Arriving" });
+  await db.update(rooms).set({ active: false }).where(eq(rooms.id, all[2].id));
+  const s = await snapshot(db);
+  expect([s.rooms, s.available, s.occupied, s.reserved, s.closed]).toEqual([3, 0, 1, 1, 1]);
+  expect(s.arrivals.map((a) => a.booking.guestName)).toEqual(["Arriving"]);
+  expect(s.departures.map((a) => a.booking.guestName)).toEqual(["Here", "Arriving"]);
+  const kept = (await db.select().from(payments).where(eq(payments.status, "paid"))).reduce((n, p) => n + p.amountPaise, 0);
+  expect(s.revenuePaise).toBe(kept);
+  const owed = (await db.select().from(bookings).where(and(eq(bookings.status, "confirmed")))).map(async (b) => (b.totalPaise ? (await findById(db, b.id))!.balancePaise : 0));
+  expect(s.owedPaise).toBe((await Promise.all(owed)).reduce((a, b) => a + b, 0));
+  await db.update(rooms).set({ active: true }).where(eq(rooms.id, all[2].id));
+});
+
+test("charts split stays between months and use Srinagar's dates", async () => {
+  const fresh = await openLocal();
+  const [r] = await fresh.select().from(rooms).orderBy(rooms.sort);
+  // 1 March 2027 in Srinagar, still 28 February in London.
+  const now = new Date("2027-02-28T20:00:00Z");
+  const base = { roomId: r.id, guests: 1, guestName: "x", subtotalPaise: 100000, totalPaise: 100000, source: "web" as const, createdAt: now };
+  const [a] = await fresh.insert(bookings).values([
+    { ...base, token: "a", reference: "a", checkIn: "2027-01-30", checkOut: "2027-02-03", plan: "full", status: "confirmed" },
+    { ...base, token: "b", reference: "b", checkIn: "2027-03-10", checkOut: "2027-03-11", plan: "advance", status: "cancelled", cancelledAt: now },
+    { ...base, token: "c", reference: "c", checkIn: "2027-03-20", checkOut: "2027-03-21", plan: "full", status: "expired" },
+  ]).returning();
+  await fresh.insert(payments).values([
+    { bookingId: a.id, kind: "full", amountPaise: 100000, orderId: "a", status: "paid", paidAt: now },
+    { bookingId: a.id, kind: "full", amountPaise: 100000, orderId: "b", status: "refunded", paidAt: now },
+  ]);
+  const { months, rooms: byRoom, openRooms } = await trends(fresh, 3, now);
+  expect(openRooms).toBe(3);
+  expect(months.map((m) => m.month)).toEqual(["2027-01", "2027-02", "2027-03"]);
+  expect(months.map((m) => m.occupancy)).toEqual([2.2, 2.4, 0]); // 2 of 93 nights, 2 of 84
+  expect(months[2]).toMatchObject({ bookings: 2, cancelled: 1, full: 1, advance: 1, revenuePaise: 100000 });
+  expect(byRoom).toEqual([{ room: "S1", n: 2 }, { room: "S2", n: 0 }, { room: "S3", n: 0 }]);
+});
+
+test("the Excel file holds only matching bookings, and the download is recorded", async () => {
+  as("manager");
+  expect((await exportRows(db, { from: day(50), to: day(52) })).map((r) => r.booking.guestName)).toEqual(["Priced", "100% O'Brien"]);
+  const file = await download(new Request(`http://localhost/staff/export?from=${day(50)}&to=${day(52)}`));
+  expect([file.status, file.headers.get("Cache-Control")]).toEqual([200, "private, no-store"]);
+  expect(Buffer.from(await file.arrayBuffer()).subarray(0, 2).toString()).toBe("PK");
+  expect((await latest()).detail).toBe(`2 bookings, from ${day(50)}, to ${day(52)}`);
+});
