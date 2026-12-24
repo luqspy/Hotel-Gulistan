@@ -2,6 +2,7 @@ import writeExcelFile from "write-excel-file/node";
 import { nightsBetween } from "./dates";
 import { bookingStates, type exportRows } from "./desk";
 import { hotel } from "./hotel";
+import { keptOf, refundOf } from "./refunds";
 
 type Row = Awaited<ReturnType<typeof exportRows>>[number];
 type Column = { header: string; width: number; value: (row: Row) => string | number | Date | null; format?: string };
@@ -22,8 +23,9 @@ const columns: Column[] = [
   { header: "Check-out date", width: 14, value: (r) => day(r.booking.checkOut), format: DAY },
   { header: "Number of nights", width: 16, value: (r) => nightsBetween(r.booking.checkIn, r.booking.checkOut) },
   { header: "Total amount (INR)", width: 18, value: (r) => r.booking.totalPaise / 100, format: MONEY },
-  { header: "Advance payment (INR)", width: 21, value: (r) => r.payments.reduce((n, p) => (p.status === "paid" && p.kind === "advance" ? n + p.amountPaise : n), 0) / 100, format: MONEY },
-  { header: "Total paid (INR)", width: 16, value: (r) => r.paidPaise / 100, format: MONEY },
+  { header: "Advance payment (INR)", width: 21, value: (r) => r.payments.reduce((n, p) => (p.kind === "advance" ? n + keptOf(p) : n), 0) / 100, format: MONEY },
+  { header: "Paid, less refunds (INR)", width: 24, value: (r) => r.paidPaise / 100, format: MONEY },
+  { header: "Refunded (INR)", width: 16, value: (r) => r.payments.reduce((n, p) => (p.status === "refunded" ? n + refundOf(p) : n), 0) / 100, format: MONEY },
   { header: "Remaining balance (INR)", width: 23, value: (r) => r.balancePaise / 100, format: MONEY },
   { header: "Payment status", width: 24, value: (r) => r.money },
   { header: "Booking status", width: 20, value: (r) => bookingStates[r.state] },

@@ -16,11 +16,11 @@ function matches(expected: string, given: string) {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-async function razorpay<T>(path: string, body?: object): Promise<T> {
+async function razorpay<T>(path: string, body?: object, headers?: Record<string, string>): Promise<T> {
   const auth = Buffer.from(`${process.env.RAZORPAY_KEY_ID}:${process.env.RAZORPAY_KEY_SECRET}`).toString("base64");
   const response = await fetch(API + path, {
     method: body ? "POST" : "GET",
-    headers: { Authorization: `Basic ${auth}`, "Content-Type": "application/json" },
+    headers: { Authorization: `Basic ${auth}`, "Content-Type": "application/json", ...headers },
     body: body && JSON.stringify(body),
     signal: AbortSignal.timeout(15_000),
     cache: "no-store",
@@ -61,9 +61,11 @@ export async function ensureCaptured(orderId: string, paymentId: string, amountP
   return payment.status === "captured";
 }
 
-/** Full refund. Razorpay rejects a second full refund of the same payment. Some banks take a while: then done is false. */
-export async function refundPayment(paymentId: string) {
-  const refund = await razorpay<{ id: string; status: string }>(`/payments/${encodeURIComponent(paymentId)}/refund`, { speed: "normal" });
-  if (refund.status === "failed") throw new Error(`Razorpay refund ${refund.id} failed`);
-  return { id: refund.id, done: refund.status === "processed" };
+/**
+ * Sends back all of a payment, or the part given. Some banks take a while: then done is false.
+ * Razorpay treats requests with the same key as one refund, so trying again after a lost answer can't pay twice.
+ */
+export async function refundPayment(paymentId: string, partPaise: number | null, key: string) {
+  const refund = await razorpay<{ id: string; status: string }>(`/payments/${encodeURIComponent(paymentId)}/refund`, { ...(partPaise ? { amount: partPaise } : {}), speed: "normal" }, { "X-Refund-Idempotency": key });
+  return { id: refund.id, done: refund.status === "processed", failed: refund.status === "failed" };
 }

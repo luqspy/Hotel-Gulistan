@@ -16,12 +16,19 @@ export const hotel = {
   timeZone: "Asia/Kolkata",
 } as const;
 
-type Business = { legalName?: string; email?: string; gstin?: string; grievanceOfficer?: { name: string; title: string; phone: string; email: string } };
+type Business = { legalName?: string; email?: string; gstin?: string; grievanceOfficer?: { name: string; title: string; phone: string; email: string }; websiteContact?: { name: string; title: string; email: string } };
 /**
  * Shown on the policy pages once filled in. India's Consumer Protection (E-Commerce) Rules, 2020 ask for the legal
  * name, an email address and a named grievance officer who confirms complaints within 48 hours and settles them in a month.
  */
-export const business: Business = {};
+export const business: Business = {
+  legalName: "Hotel Gulistan",
+  email: "info@hotelgulistan.com",
+  gstin: "available on request",
+  // No separate number was given, so complaints go to the reception line.
+  grievanceOfficer: { name: "Tasaduq Hussain Suhaff", title: "Owner", phone: hotel.phones[0].label, email: "affikifi@gmail.com" },
+  websiteContact: { name: "Numaan Hussain Suhaff", title: "Technical manager", email: "numaanhussain121@gmail.com" },
+};
 
 /** Charged for each extra bedding, every night. Reception adds it to the booking when it agrees a request. */
 export const EXTRA_BEDDING_PAISE = 800_00;

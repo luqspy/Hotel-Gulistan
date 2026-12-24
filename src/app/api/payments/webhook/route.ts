@@ -4,6 +4,7 @@ import { payments } from "@/db/schema";
 import { confirmPayment, finishRefund, noteFailure } from "@/lib/bookings";
 import { deliver } from "@/lib/email";
 import { webhookSignatureValid } from "@/lib/payments";
+import { refundOf } from "@/lib/refunds";
 
 const ignored = () => Response.json({ ignored: true });
 
@@ -20,11 +21,11 @@ export async function POST(request: Request) {
     const refund = payload?.refund?.entity;
     if (!refund?.payment_id) return ignored();
     const [payment] = await db.select().from(payments).where(eq(payments.paymentId, refund.payment_id));
-    // A part refund made by hand in Razorpay's dashboard isn't one of ours.
-    if (!payment || refund.amount !== payment.amountPaise) return ignored();
+    // A different amount was sent by hand in Razorpay's dashboard, so it isn't one of ours.
+    if (!payment || refund.amount !== refundOf(payment)) return ignored();
     // An old failure must not undo a later refund that worked.
     if (event === "refund.failed" && payment.refundId && payment.refundId !== refund.id) return ignored();
-    await finishRefund(db, payment.id, event === "refund.processed" ? { id: refund.id, done: true } : "failed");
+    await finishRefund(db, payment.id, event === "refund.processed" ? { id: refund.id, done: true } : { id: refund.id, done: false, failed: true });
     await deliver(db, payment.bookingId);
     return Response.json({ ok: true });
   }

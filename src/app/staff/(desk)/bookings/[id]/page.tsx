@@ -9,6 +9,7 @@ import { findById } from "@/lib/bookings";
 import { formatDate, nightsBetween } from "@/lib/dates";
 import { bookingStates } from "@/lib/desk";
 import { formatMoment, plural, rupees } from "@/lib/format";
+import { REFUND_SHARES, refundOf, refundShare, shareOf } from "@/lib/refunds";
 import { can, requireStaff } from "@/lib/staff";
 import { methods, paymentStatus } from "@/lib/status";
 import { cancel, editDetails, refund, removePayment, takePayment } from "../../../actions";
@@ -51,9 +52,15 @@ export default async function BookingPage({ params }: PageProps<"/staff/bookings
   const money: [string, string, boolean?][] = [
     ...(b.discountPaise ? [["Room price", rupees(b.subtotalPaise)], [`Coupon ${b.couponCode}`, `−${rupees(b.discountPaise)}`]] as [string, string][] : []),
     ["Total", b.totalPaise ? rupees(b.totalPaise) : "No price recorded"],
-    ["Paid", rupees(paidPaise)],
+    [payments.some((p) => p.status.startsWith("refund")) ? "Paid, less refunds" : "Paid", rupees(paidPaise)],
     ...(confirmed && b.totalPaise ? [["Still owed", rupees(balancePaise), true] as [string, string, boolean]] : []),
   ];
+  // The hotel's rule comes first. A manager can still choose another amount.
+  const rule = refundShare(b.checkIn, b.cancelledAt ?? new Date());
+  const shares = [rule, ...REFUND_SHARES.filter((s) => s !== rule)];
+  const shareName = (s: number) => (s === 100 ? "in full" : `${s}%`) + (s === rule ? ", the policy" : "");
+  const paid = payments.filter((p) => p.status === "paid");
+  const back = (s: number) => rupees(paid.reduce((n, p) => n + shareOf(p.amountPaise, s), 0));
   const listed = payments.filter((p) => p.status !== "created" || p.failure);
 
   return (
@@ -94,14 +101,23 @@ export default async function BookingPage({ params }: PageProps<"/staff/bookings
               {listed.map((p) => {
                 const owed = ["refund_due", "refund_failed"].includes(p.status) || (p.status === "paid" && b.status === "cancelled");
                 const desk = p.method !== "razorpay";
+                const kept = p.status === "paid";
+                const refunding = p.status.startsWith("refund");
+                const part = refunding && refundOf(p) < p.amountPaise ? `${rupees(refundOf(p))} ` : "";
                 return (
                   <li key={p.id}>
-                    <p className="font-semibold">{kinds[p.kind]} {rupees(p.amountPaise)}, {desk && owed ? "to hand back" : said[p.status]}</p>
+                    <p className="font-semibold">{kinds[p.kind]} {rupees(p.amountPaise)}, {part}{desk && refunding && owed ? "to hand back" : said[p.status]}</p>
                     <p className="break-words text-muted">{methods[p.method]} · {formatMoment(p.paidAt ?? p.createdAt)}{(p.paymentId ?? p.note) && ` · ${p.paymentId ?? p.note}`}</p>
                     {p.status === "created" && p.failure && <p className="text-muted">Last attempt failed: {p.failure}</p>}
-                    {manager && owed && (
-                      <ActionForm action={refund} plain submit={desk ? `Mark ${rupees(p.amountPaise)} as handed back` : `Refund ${rupees(p.amountPaise)}`} confirm={desk ? `Have you given ${b.guestName} ${rupees(p.amountPaise)}? This only records it.` : `Refund ${rupees(p.amountPaise)} to ${b.guestName}? This can't be undone.`}><Id value={p.id} /></ActionForm>
-                    )}
+                    {manager && owed && (kept ? shares : [null]).map((s) => {
+                      const amount = rupees(s ? shareOf(p.amountPaise, s) : refundOf(p));
+                      const label = s ? ` (${shareName(s)})` : "";
+                      return (
+                        <ActionForm key={s} action={refund} plain submit={desk ? `Mark ${amount} as handed back${label}` : `Refund ${amount}${label}`} confirm={desk ? `Have you given ${b.guestName} ${amount}? This only records it.` : `Refund ${amount} to ${b.guestName}? This can't be undone.`}>
+                          <Id value={p.id} />{s && <input type="hidden" name="share" value={s} />}
+                        </ActionForm>
+                      );
+                    })}
                     {manager && desk && confirmed && p.status === "paid" && (
                       <ActionForm action={removePayment} plain submit="Remove, entered by mistake" confirm={`Remove this ${rupees(p.amountPaise)} payment from the booking?`}><Id value={p.id} /></ActionForm>
                     )}
@@ -126,9 +142,9 @@ export default async function BookingPage({ params }: PageProps<"/staff/bookings
       {confirmed && (
         <section className="mt-12 border-t border-line pt-8">
           <h2 className="text-2xl">Cancel this booking</h2>
-          <p className="mt-2 max-w-xl">The room goes back on sale{b.email ? " and the guest gets an email" : ""}. Follow your cancellation policy when choosing whether to refund.</p>
+          <p className="mt-2 max-w-xl">The room goes back on sale{b.email ? " and the guest gets an email" : ""}. {paidPaise > 0 && `Cancelled now, the policy gives back ${back(rule)}${rule === 100 ? ", everything paid" : `, ${rule}% of what was paid`}.${manager ? "" : " Only a manager can send a refund."}`}</p>
           <div className="mt-4 flex flex-wrap gap-x-8 gap-y-3">
-            {manager && paidPaise > 0 && <ActionForm action={cancel} plain submit={`Cancel and refund ${rupees(paidPaise)}`} confirm={`Cancel ${b.guestName}'s booking and refund ${rupees(paidPaise)}? This can't be undone.`}><Id value={b.id} /><input type="hidden" name="refund" value="yes" /></ActionForm>}
+            {manager && paidPaise > 0 && shares.map((s) => <ActionForm key={s} action={cancel} plain submit={`Cancel and refund ${back(s)} (${shareName(s)})`} confirm={`Cancel ${b.guestName}'s booking and refund ${back(s)}? This can't be undone.`}><Id value={b.id} /><input type="hidden" name="share" value={s} /></ActionForm>)}
             <ActionForm action={cancel} plain submit={paidPaise > 0 ? "Cancel without refund" : "Cancel booking"} confirm={`Cancel ${b.guestName}'s booking${paidPaise > 0 ? " without a refund" : ""}? This can't be undone.`}><Id value={b.id} /></ActionForm>
           </div>
         </section>

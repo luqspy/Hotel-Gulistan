@@ -8,6 +8,7 @@ import {
 } from "@/lib/bookings";
 import { stayProblem } from "@/lib/dates";
 import { priceStay } from "@/lib/pricing";
+import { keptOf, refundShare, shareOf } from "@/lib/refunds";
 
 let db: Db;
 let roomId: string;
@@ -128,16 +129,48 @@ test("cancelling frees the room and refunds every payment once", async () => {
   await confirmPayment(db, "o1", "p1", later(1));
   await addPayment(db, b.id, { kind: "balance", amountPaise: 420000, orderId: "o2" });
   await confirmPayment(db, "o2", "p2", later(2));
-  const owed = await cancelBooking(db, b.id, true);
+  const owed = await cancelBooking(db, b.id, 100);
   expect(owed.map((p) => p.amountPaise).sort()).toEqual([180000, 420000]);
-  await expect(cancelBooking(db, b.id, true)).rejects.toThrow();
+  await expect(cancelBooking(db, b.id, 100)).rejects.toThrow();
   await claimRefund(db, owed[0].id);
   await expect(claimRefund(db, owed[0].id)).rejects.toThrow();
-  await finishRefund(db, owed[0].id, "failed");
+  await finishRefund(db, owed[0].id, { id: null, done: false, failed: true });
   await claimRefund(db, owed[0].id); // a failed refund can be retried
   await finishRefund(db, owed[0].id, { id: "r1", done: true });
   await expect(claimRefund(db, owed[0].id)).rejects.toThrow();
   expect(await free(stay.checkIn, stay.checkOut)).toBe(true);
+});
+
+test("the refund rule changes at exactly 48 and 24 hours before 11 PM in Srinagar", () => {
+  const at = (iso: string) => refundShare("2027-03-10", new Date(iso));
+  expect(at("2027-03-08T23:00:00+05:30")).toBe(100);
+  expect(at("2027-03-08T23:00:01+05:30")).toBe(50);
+  expect(at("2027-03-09T23:00:00+05:30")).toBe(50);
+  expect(at("2027-03-09T23:00:01+05:30")).toBe(30);
+  expect(at("2027-03-12T10:00:00+05:30")).toBe(30);
+});
+
+test("a share is never under ₹1 or over what was paid", () => {
+  expect([shareOf(90001, 50), shareOf(150, 30), shareOf(100, 30), shareOf(90000, 100)]).toEqual([45001, 100, 100, 90000]);
+});
+
+test("a part refund is taken from every payment, and survives a retry", async () => {
+  const b = await hold("o1", now, { plan: "advance" });
+  await confirmPayment(db, "o1", "p1", later(1));
+  await addPayment(db, b.id, { kind: "balance", amountPaise: 420000, orderId: "o2" });
+  await confirmPayment(db, "o2", "p2", later(2));
+  const owed = await cancelBooking(db, b.id, 30);
+  expect(owed.map((p) => p.refundPaise)).toEqual([54000, 126000]);
+  await claimRefund(db, owed[0].id);
+  await finishRefund(db, owed[0].id, { id: "r1", done: false, failed: true });
+  const again = await claimRefund(db, owed[0].id, 100); // the amount was settled when it was cancelled
+  expect([again.refundPaise, again.refundId]).toEqual([54000, "r1"]);
+  await finishRefund(db, owed[0].id, { id: "r2", done: true });
+  const found = (await findByToken(db, b.token))!;
+  expect(found.payments.map(keptOf)).toEqual([126000, 294000]);
+  const [letter] = (await db.select().from(emails).where(eq(emails.bookingId, b.id))).filter((e) => e.kind.startsWith("guest-refunded"));
+  expect(letter.text).toContain("₹540 of your ₹1,800");
+  await expect(db.update(payments).set({ refundPaise: 999999 }).where(eq(payments.id, owed[0].id))).rejects.toThrow();
 });
 
 test("a payment on a live booking can't be refunded without cancelling", async () => {

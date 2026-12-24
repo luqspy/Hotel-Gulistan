@@ -7,6 +7,7 @@ import { getDb } from "@/db";
 import { openBooking } from "@/lib/access";
 import { currentCustomer } from "@/lib/customer";
 import { receivedPayments } from "@/lib/pdf";
+import { refundOf } from "@/lib/refunds";
 import { rupees } from "@/lib/format";
 import { hotel } from "@/lib/hotel";
 import { paymentsReady, testKeys } from "@/lib/payments";
@@ -33,7 +34,9 @@ export default async function BookingPage({ params }: PageProps<"/booking/[token
   const first = payments.find((p) => p.kind !== "balance");
   const payable = b.status === "held" && secondsLeft > 0 && first && ready;
   const owed = payments.filter((p) => ["refund_due", "refund_pending", "refund_failed"].includes(p.status));
-  const refunded = payments.some((p) => p.status === "refunded");
+  const sent = payments.filter((p) => p.status === "refunded");
+  const refunded = sent.length > 0;
+  const sum = (list: typeof payments) => rupees(list.reduce((n, p) => n + refundOf(p), 0));
   const received = receivedPayments(payments);
   const lost = b.status === "expired" && (owed.length > 0 || refunded);
   const shared = {
@@ -56,12 +59,12 @@ export default async function BookingPage({ params }: PageProps<"/booking/[token
               {balancePaise > 0 && (
                 <section aria-labelledby="balance" className="mt-8 self-stretch border-y border-line py-7">
                   <h2 id="balance" className="text-2xl">{rupees(balancePaise)} left to pay</h2>
-                  <p className="mt-2 max-w-lg">Your {rupees(paidPaise)} advance is paid and the room is yours. You can pay the rest here whenever you&apos;re ready.</p>
+                  <p className="mt-2 max-w-lg">Your {rupees(paidPaise)} advance is paid and the room is yours. You can pay the rest here, or in cash at the hotel on the day you arrive.</p>
                   {!ready ? <p className="mt-3">Online payment isn&apos;t available right now. Please call <Phones />.</p>
                     : <PayPanel {...shared} amountPaise={balancePaise} failure={payments.find((p) => p.kind === "balance" && p.status === "created" && p.failure)?.failure} />}
                 </section>
               )}
-              {owed.length > 0 && <p className="mt-6 font-semibold">We received an extra payment of {rupees(owed.reduce((n, p) => n + p.amountPaise, 0))}. Reception will refund it in full.</p>}
+              {owed.length > 0 && <p className="mt-6 font-semibold">We received an extra payment of {sum(owed)}. Reception will refund it in full.</p>}
               <p className="mt-6">Please arrive before {hotel.latestArrival}. To change or cancel, call <Phones /> and quote your reference. See the <Link className="link" href="/policies/cancellation">cancellation policy</Link>.</p>
               <div className="mt-8"><a className={balancePaise > 0 ? "btn-plain" : "btn"} href={hotel.maps}>Get directions</a></div>
             </>
@@ -104,8 +107,8 @@ export default async function BookingPage({ params }: PageProps<"/booking/[token
             <>
               <h1 className="text-4xl md:text-5xl">This booking is cancelled</h1>
               <p className="mt-5 text-lg">
-                {owed.length ? "Your refund is being processed."
-                  : refunded ? "Your refund has been sent to the way you paid. Your bank decides how soon it appears." : "It no longer reserves a room."}
+                {owed.length ? `Your refund of ${sum(owed)} is being processed.`
+                  : refunded ? `We have refunded ${sum(sent)}. If you paid online, your bank decides how soon it appears.` : "It no longer reserves a room."}
               </p>
               <p className="mt-3">Reference {b.reference}. Questions? Call <Phones />.</p>
             </>

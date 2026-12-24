@@ -6,6 +6,7 @@ import { bookings, emails, payments, rooms } from "@/db/schema";
 import { formatDate, today } from "@/lib/dates";
 import { snapshot } from "@/lib/desk";
 import { plural, rupees } from "@/lib/format";
+import { refundOf } from "@/lib/refunds";
 import { can, requireStaff } from "@/lib/staff";
 import { retryEmails } from "../actions";
 
@@ -77,7 +78,7 @@ export default async function Dashboard() {
       {owed.length > 0 && (
         <section className="mt-6 bg-sand p-4">
           <h2 className="text-xl">Refunds to settle</h2>
-          <ul className="mt-2">{owed.map(({ payment: p, booking: b }) => <li key={p.id}><Link className="tap link" href={`/staff/bookings/${b.id}`}>{b.reference}</Link> · {b.guestName} · {rupees(p.amountPaise)}, {p.method === "razorpay" ? states[p.status] : "to hand back"}</li>)}</ul>
+          <ul className="mt-2">{owed.map(({ payment: p, booking: b }) => <li key={p.id}><Link className="tap link" href={`/staff/bookings/${b.id}`}>{b.reference}</Link> · {b.guestName} · {rupees(refundOf(p))}, {p.method === "razorpay" ? states[p.status] : "to hand back"}</li>)}</ul>
         </section>
       )}
 

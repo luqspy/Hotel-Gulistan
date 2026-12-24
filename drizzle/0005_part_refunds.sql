@@ -1,0 +1,2 @@
+ALTER TABLE "payments" ADD COLUMN "refund_paise" integer;--> statement-breakpoint
+ALTER TABLE "payments" ADD CONSTRAINT "payments_refund" CHECK ("payments"."refund_paise" between 100 and "payments"."amount_paise");

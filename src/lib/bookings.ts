@@ -6,6 +6,7 @@ import { queueEmails } from "./email";
 import { HOLD_MINUTES } from "./hotel";
 import { rupees } from "./format";
 import { couponProblem, dueNow, priceStay, type Plan } from "./pricing";
+import { keptOf, shareOf, type RefundShare } from "./refunds";
 
 type Tx = Pick<Db, "select" | "selectDistinct" | "insert" | "update">;
 export type DeskMethod = Exclude<Payment["method"], "razorpay">;
@@ -178,8 +179,8 @@ export async function addPayment(db: Tx, bookingId: string, payment: Pick<Paymen
   await db.insert(payments).values({ bookingId, ...payment });
 }
 
-export const paidSoFar = (list: Pick<Payment, "status" | "amountPaise">[]) =>
-  list.reduce((sum, p) => (p.status === "paid" ? sum + p.amountPaise : sum), 0);
+/** Money the hotel has and keeps, so part refunds are already taken off. */
+export const paidSoFar = (list: Pick<Payment, "status" | "amountPaise" | "refundPaise">[]) => list.reduce((sum, p) => sum + keptOf(p), 0);
 
 /** Money taken at the desk. It can't be more than what is still owed. */
 export async function recordDeskPayment(db: Db, id: string, input: { amountPaise: number; method: DeskMethod; note?: string }, now = new Date()) {
@@ -214,9 +215,9 @@ export async function voidDeskPayment(db: Db, paymentId: string) {
 }
 
 /** Records that staff handed desk money back to the guest. */
-export async function settleDeskRefund(db: Db, paymentId: string, now = new Date()) {
+export async function settleDeskRefund(db: Db, paymentId: string, share?: RefundShare, now = new Date()) {
   return db.transaction(async (tx) => {
-    const payment = await claimRefund(tx as unknown as Db, paymentId);
+    const payment = await claimRefund(tx as unknown as Db, paymentId, share);
     if (payment.method === "razorpay") throw new BookingError("That payment was made online, so refund it through Razorpay.");
     await finishRefund(tx as unknown as Db, paymentId, { id: null, done: true }, now);
     return payment;
@@ -283,29 +284,35 @@ async function couponGone(tx: Tx, booking: Booking, now: Date) {
   return Boolean(await limitProblem(tx, coupon, booking, now, booking.id));
 }
 
-/** Cancels a confirmed booking. With `refund`, everything paid becomes owed back to the guest. */
-export async function cancelBooking(db: Db, id: string, refund: boolean, now = new Date()) {
+/** Cancels a confirmed booking. `share` is the percentage of everything paid that becomes owed back; 0 refunds nothing. */
+export async function cancelBooking(db: Db, id: string, share: RefundShare | 0, now = new Date()) {
   return db.transaction(async (tx) => {
     const [booking] = await tx.select().from(bookings).where(eq(bookings.id, id)).for("update");
     if (booking?.status !== "confirmed") throw new BookingError("Only a confirmed booking can be cancelled.");
     const [updated] = await tx.update(bookings).set({ status: "cancelled", cancelledAt: now }).where(eq(bookings.id, id)).returning();
-    const owed = refund
-      ? await tx.update(payments).set({ status: "refund_due" }).where(and(eq(payments.bookingId, id), eq(payments.status, "paid"))).returning()
-      : [];
+    const owed: Payment[] = [];
+    const paid = share ? await tx.select().from(payments).where(and(eq(payments.bookingId, id), eq(payments.status, "paid"))).orderBy(asc(payments.createdAt)) : [];
+    for (const p of paid) {
+      owed.push(...(await tx.update(payments).set({ status: "refund_due", refundPaise: share === 100 ? null : shareOf(p.amountPaise, share) }).where(eq(payments.id, p.id)).returning()));
+    }
     const [room] = await tx.select().from(rooms).where(eq(rooms.id, booking.roomId));
     await queueEmails(tx, { booking: updated, room, paidPaise: 0 }, "cancelled");
     return owed;
   });
 }
 
-/** Marks a refund as started, so two people can't start the same one. */
-export async function claimRefund(db: Db, paymentId: string) {
+/**
+ * Marks a refund as started, so two people can't start the same one. `share` only counts for a payment
+ * that was kept when its booking was cancelled; otherwise the amount was settled then.
+ */
+export async function claimRefund(db: Db, paymentId: string, share: RefundShare = 100) {
   return db.transaction(async (tx) => {
     const [row] = await tx.select({ booking: bookings.status, payment: payments }).from(payments)
       .innerJoin(bookings, eq(payments.bookingId, bookings.id)).where(eq(payments.id, paymentId)).for("update");
     const owed = row && (["refund_due", "refund_failed"].includes(row.payment.status) || (row.payment.status === "paid" && row.booking === "cancelled"));
     if (!owed) throw new BookingError("There is no payment to refund, or it is already refunded.");
-    const [payment] = await tx.update(payments).set({ status: "refund_pending" }).where(eq(payments.id, paymentId)).returning();
+    const [payment] = await tx.update(payments).set({ status: "refund_pending", ...(row.payment.status === "paid" && share !== 100 ? { refundPaise: shareOf(row.payment.amountPaise, share) } : {}) })
+      .where(eq(payments.id, paymentId)).returning();
     return payment;
   });
 }
@@ -313,12 +320,13 @@ export async function claimRefund(db: Db, paymentId: string) {
 /**
  * Records what Razorpay said about a refund. done: false means its bank is still working on it;
  * a webhook reports the outcome later, and may even arrive first or correct a timeout.
+ * A failed refund keeps its id, if Razorpay gave one, so the next try is sent as a new refund.
  */
-export async function finishRefund(db: Db, paymentId: string, refund: { id: string | null; done: boolean } | "failed", now = new Date()) {
+export async function finishRefund(db: Db, paymentId: string, refund: { id: string | null; done: boolean; failed?: boolean }, now = new Date()) {
   await db.transaction(async (tx) => {
-    const from = refund === "failed" ? (["refund_pending", "refunded"] as const) : refund.done ? (["refund_pending", "refund_failed"] as const) : (["refund_pending"] as const);
+    const from = refund.failed ? (["refund_pending", "refunded"] as const) : refund.done ? (["refund_pending", "refund_failed"] as const) : (["refund_pending"] as const);
     const [payment] = await tx.update(payments)
-      .set(refund === "failed" ? { status: "refund_failed", refundedAt: null }
+      .set(refund.failed ? { status: "refund_failed", refundedAt: null, ...(refund.id ? { refundId: refund.id } : {}) }
         : refund.done ? { status: "refunded", refundId: refund.id, refundedAt: now } : { refundId: refund.id })
       .where(and(eq(payments.id, paymentId), inArray(payments.status, [...from]))).returning();
     if (payment?.status !== "refunded") return;

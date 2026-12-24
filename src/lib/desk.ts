@@ -9,7 +9,7 @@ import { hotel } from "./hotel";
 
 export const bookingStates = { confirmed: "Confirmed", held: "Waiting for payment", cancelled: "Cancelled", expired: "Not paid in time" } as const;
 export type BookingState = keyof typeof bookingStates;
-export const moneyStates = ["Paid in full", "Advance paid", "Not paid", "Arranged with reception", "Refund being processed", "Refunded", "Paid"] as const;
+export const moneyStates = ["Paid in full", "Advance paid", "Not paid", "Arranged with reception", "Refund being processed", "Refunded", "Part refunded", "Paid"] as const;
 
 export type Filters = { q?: string; from?: string; to?: string; room?: string; status?: BookingState; money?: (typeof moneyStates)[number] };
 
@@ -32,7 +32,10 @@ export function readFilters(query: Record<string, string | string[] | undefined>
 
 export const filterQuery = (f: Filters) => new URLSearchParams(Object.entries(f).filter((e): e is [string, string] => Boolean(e[1]))).toString();
 
-const paidPaise = sql<number>`coalesce((select sum(p.amount_paise) from payments p where p.booking_id = bookings.id and p.status = 'paid'), 0)::int`;
+/** The same rule as keptOf() in refunds.ts: a payment, less whatever went back or is owed back. */
+const kept = (p: SQL) => sql`case when ${p}.status = 'paid' then ${p}.amount_paise
+  when ${p}.status in ('refund_due', 'refund_pending', 'refund_failed', 'refunded') then ${p}.amount_paise - coalesce(${p}.refund_paise, ${p}.amount_paise) else 0 end`;
+const paidPaise = sql<number>`coalesce((select sum(${kept(sql`p`)}) from payments p where p.booking_id = bookings.id), 0)::int`;
 const hasPayment = (...states: string[]) => sql`exists (select 1 from payments p where p.booking_id = bookings.id and p.status in (${sql.join(states.map((s) => sql`${s}`), sql`, `)}))`;
 
 /** The same rules as paymentStatus() in status.ts. A test keeps the two in step. */
@@ -43,6 +46,7 @@ const moneyState = sql<string>`case
     when ${paidPaise} > 0 then 'Advance paid'
     else 'Not paid' end
   when ${hasPayment("refund_due", "refund_pending", "refund_failed")} then 'Refund being processed'
+  when ${hasPayment("refunded")} and ${paidPaise} > 0 then 'Part refunded'
   when ${hasPayment("refunded")} then 'Refunded'
   when ${paidPaise} > 0 then 'Paid'
   else 'Not paid' end`;
@@ -112,7 +116,7 @@ export async function snapshot(db: Db, now = new Date()) {
       cancelled: sql<number>`count(*) filter (where ${bookings.status} = 'cancelled')::int`,
       owedPaise: sql<number>`coalesce(sum(${bookings.totalPaise} - ${paidPaise}) filter (where ${bookings.status} = 'confirmed' and ${bookings.totalPaise} > 0), 0)::float8`,
     }).from(bookings).where(real),
-    db.select({ paise: sql<number>`coalesce(sum(${payments.amountPaise}), 0)::float8` }).from(payments).where(eq(payments.status, "paid")),
+    db.select({ paise: sql<number>`coalesce(sum(${kept(sql`payments`)}), 0)::float8` }).from(payments),
   ]);
   const use = new Map(tonight.map((t) => [t.roomId, t.source === "closure" ? "closed" : t.checkIn === day ? "reserved" : "occupied"] as const));
   const groups = { available: 0, occupied: 0, reserved: 0, closed: 0 };
@@ -152,7 +156,7 @@ export async function trends(db: Db, months: number, now = new Date()) {
   const [placedRows, cancelledRows, moneyRows, stays, byRoom, [{ open }]] = await Promise.all([
     db.select({ month: made, plan: bookings.plan, source: bookings.source, n: count() }).from(bookings).where(and(placed, sql`${made} >= ${keys[0]}`)).groupBy(sql`1`, bookings.plan, bookings.source),
     db.select({ month: cancelledIn, n: count() }).from(bookings).where(and(real, eq(bookings.status, "cancelled"), sql`${cancelledIn} >= ${keys[0]}`)).groupBy(sql`1`),
-    db.select({ month: paidIn, paise: sql<number>`sum(${payments.amountPaise})::float8` }).from(payments).where(and(eq(payments.status, "paid"), sql`${paidIn} >= ${keys[0]}`)).groupBy(sql`1`),
+    db.select({ month: paidIn, paise: sql<number>`sum(${kept(sql`payments`)})::float8` }).from(payments).where(sql`${paidIn} >= ${keys[0]}`).groupBy(sql`1`),
     db.select({ checkIn: bookings.checkIn, checkOut: bookings.checkOut }).from(bookings).where(and(real, eq(bookings.status, "confirmed"), lt(bookings.checkIn, end), sql`${bookings.checkOut} > ${start}`)),
     db.select({ room: rooms.number, n: sql<number>`count(${bookings.id})::int` }).from(rooms)
       .leftJoin(bookings, and(eq(bookings.roomId, rooms.id), placed, sql`${made} >= ${keys[0]}`)).groupBy(rooms.id).orderBy(asc(rooms.sort), asc(rooms.number)),

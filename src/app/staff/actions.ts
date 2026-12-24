@@ -11,6 +11,7 @@ import { addDays, formatDate, isDate, stayProblem, today } from "@/lib/dates";
 import { deliver } from "@/lib/email";
 import { rupees } from "@/lib/format";
 import { refundPayment } from "@/lib/payments";
+import { REFUND_SHARES, refundOf, type RefundShare } from "@/lib/refunds";
 import { photoChoices } from "@/lib/rooms";
 import { record, requireStaff } from "@/lib/staff";
 import { methods } from "@/lib/status";
@@ -34,40 +35,49 @@ async function attempt(work: () => Promise<FormState>): Promise<FormState> {
   }
 }
 
+const Share = z.coerce.number().refine((n): n is RefundShare => (REFUND_SHARES as readonly number[]).includes(n));
+
 /** Sends one online payment back. Returns false if Razorpay refused, leaving it on the list to retry. */
-async function sendRefund(db: Db, person: Staff, id: string) {
-  const payment = await claimRefund(db, id);
-  const amount = rupees(payment.amountPaise);
+async function sendRefund(db: Db, person: Staff, id: string, share?: RefundShare) {
+  const payment = await claimRefund(db, id, share);
+  const back = refundOf(payment);
+  const amount = rupees(back);
   try {
-    const sent = await refundPayment(payment.paymentId!);
+    // A refund that failed for certain is sent as a new one. One that got no answer is asked about again.
+    const sent = await refundPayment(payment.paymentId!, back < payment.amountPaise ? back : null, `${id}-${payment.refundId ?? "first"}`);
     await finishRefund(db, id, sent);
+    if (sent.failed) {
+      await record(db, person, "Tried to refund online, but it failed", amount, payment.bookingId);
+      return { ok: false, done: false, bookingId: payment.bookingId };
+    }
     await record(db, person, "Refunded online", `${amount}${sent.done ? "" : ", being processed by Razorpay"}`, payment.bookingId);
     return { ok: true, done: sent.done, bookingId: payment.bookingId };
   } catch (error) {
     console.error("Refund failed", error);
-    await finishRefund(db, id, "failed");
+    await finishRefund(db, id, { id: null, done: false, failed: true });
     await record(db, person, "Tried to refund online, but it failed", amount, payment.bookingId);
     return { ok: false, done: false, bookingId: payment.bookingId };
   }
 }
 
 export async function cancel(_: FormState, form: FormData): Promise<FormState> {
-  const withRefund = form.get("refund") === "yes";
-  const person = await requireStaff(withRefund ? "manager" : "reception");
+  const asked = form.get("share");
+  const person = await requireStaff(asked ? "manager" : "reception");
   const id = idOf(form);
-  if (!id.success) return missing;
+  const share = Share.safeParse(asked);
+  if (!id.success || (asked && !share.success)) return missing;
   const db = await getDb();
   return attempt(async () => {
     const owed = await db.transaction(async (tx) => {
       const [booking] = await tx.select().from(bookings).where(eq(bookings.id, id.data));
       if (booking?.source === "closure") throw new BookingError("Open the room again from Rooms and prices.");
-      const due = await cancelBooking(tx as unknown as Db, id.data, withRefund);
-      await record(tx, person, withRefund ? "Cancelled with a refund" : "Cancelled without a refund", booking.reference, id.data);
+      const due = await cancelBooking(tx as unknown as Db, id.data, share.data ?? 0);
+      await record(tx, person, share.data ? `Cancelled with a ${share.data}% refund` : "Cancelled without a refund", booking.reference, id.data);
       return due;
     });
     const sent = [];
     for (const payment of owed) if (payment.method === "razorpay") sent.push(await sendRefund(db, person, payment.id));
-    const byHand = owed.filter((p) => p.method !== "razorpay").reduce((n, p) => n + p.amountPaise, 0);
+    const byHand = owed.filter((p) => p.method !== "razorpay").reduce((n, p) => n + refundOf(p), 0);
     await deliver(db, id.data);
     if (sent.some((r) => !r.ok)) return { error: "The booking is cancelled, but a refund didn't go through. Check Razorpay, then try again below." };
     const online = !sent.length ? "Cancelled." : sent.every((r) => r.done) ? "Cancelled and refunded online." : "Cancelled. Razorpay is processing the refund.";
@@ -83,15 +93,18 @@ export async function refund(_: FormState, form: FormData): Promise<FormState> {
   return attempt(async () => {
     const [payment] = await db.select().from(payments).where(eq(payments.id, id.data));
     if (!payment) return missing;
+    // Kept when the booking was cancelled, so nobody has said yet how much goes back.
+    const share = payment.status === "paid" ? Share.safeParse(form.get("share")).data : undefined;
+    if (payment.status === "paid" && !share) return { error: "Choose how much to refund." };
     if (payment.method !== "razorpay") {
       await db.transaction(async (tx) => {
-        await settleDeskRefund(tx as unknown as Db, payment.id);
-        await record(tx, person, "Handed money back", `${rupees(payment.amountPaise)}, taken as ${methods[payment.method].toLowerCase()}`, payment.bookingId);
+        const settled = await settleDeskRefund(tx as unknown as Db, payment.id, share);
+        await record(tx, person, "Handed money back", `${rupees(refundOf(settled))}, taken as ${methods[payment.method].toLowerCase()}`, payment.bookingId);
       });
       await deliver(db, payment.bookingId);
       return { done: "Marked as handed back." };
     }
-    const { ok, done, bookingId } = await sendRefund(db, person, payment.id);
+    const { ok, done, bookingId } = await sendRefund(db, person, payment.id, share);
     await deliver(db, bookingId);
     return ok ? { done: done ? "Refunded." : "Razorpay is processing the refund." } : { error: "The refund didn't go through. Check Razorpay, then try again." };
   });
@@ -230,7 +243,7 @@ export async function openRoom(_: FormState, form: FormData): Promise<FormState>
     await (await getDb()).transaction(async (tx) => {
       const [row] = await tx.select({ booking: bookings, number: rooms.number }).from(bookings).innerJoin(rooms, eq(bookings.roomId, rooms.id)).where(eq(bookings.id, id.data));
       if (row?.booking.source !== "closure") throw new BookingError("That room isn't closed.");
-      await cancelBooking(tx as unknown as Db, id.data, false);
+      await cancelBooking(tx as unknown as Db, id.data, 0);
       await record(tx, person, `Reopened room ${row.number}`, `${formatDate(row.booking.checkIn)} until ${formatDate(row.booking.checkOut)}`);
     });
     return { done: "Open again." };

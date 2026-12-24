@@ -2,6 +2,7 @@ import { CONSENT_DAYS } from "./consent";
 import { rupees } from "./format";
 import { business, EXTRA_BEDDING_PAISE, HOLD_MINUTES, hotel, MAX_DAYS_AHEAD, MAX_NIGHTS } from "./hotel";
 import { ADVANCE_PERCENT } from "./pricing";
+import { refundRule } from "./refunds";
 
 /** A paragraph, or a list. */
 export type Part = string | string[];
@@ -11,10 +12,10 @@ export const UPDATED = "25 December 2026";
 
 const phones = hotel.phones.map((p) => p.label).join(" or ");
 const mapOn = Boolean(process.env.NEXT_PUBLIC_GOOGLE_MAPS_KEY);
-const { grievanceOfficer: officer } = business;
+const { grievanceOfficer: officer, websiteContact } = business;
 
 const complaints: Policy["sections"][number] = officer
-  ? ["Complaints", `Contact our grievance officer: ${officer.name}, ${officer.title}, ${officer.phone}, ${officer.email}.`, "We confirm that we have your complaint within 48 hours and settle it within one month of receiving it."]
+  ? ["Complaints", `Contact our grievance officer: ${officer.name}, ${officer.title}, ${officer.phone}, ${officer.email}.`, "We confirm that we have your complaint within 48 hours and settle it within one month of receiving it.", ...(websiteContact ? [`For a problem with the website itself, you can also write to ${websiteContact.name}, ${websiteContact.title}, ${websiteContact.email}.`] : [])]
   : ["Complaints", `Call reception on ${phones}. If it is about a booking, have your booking reference ready.`];
 
 // These describe what the website really does. If you change how it collects, keeps or shares anything, change them too.
@@ -34,7 +35,7 @@ export const policies: Record<string, Policy> = {
       ["Who else handles it",
         ["Razorpay takes online payments. Card and bank details go straight to Razorpay and never reach us.", "Resend delivers our emails.", "The companies that host our website and database store information for us.", ...(mapOn ? ["Google shows the map on our home page, only if you allow it."] : [])],
         "Some of these companies may handle information outside India. We may also have to share information when the law requires it."],
-      ["How long we keep it", "We keep booking and payment records for as long as we need them for your stay, our accounts and our legal duties. They aren't deleted automatically, so ask us if you want yours removed. We may have to keep some records by law, and will tell you if so."],
+      ["How long we keep it", "We keep booking and payment records permanently, for our accounts and our legal duties. They are never deleted automatically, so ask us if you want yours removed. We may have to keep some records by law, and will tell you if so."],
       ["How we protect it", "Staff sign in with their own accounts and see what their job needs. Passwords and sign-in codes are stored only in scrambled form. No website can promise perfect security."],
       ["Your choices", `You can ask to see, correct or delete your details, or withdraw permission you gave us. Call reception on ${phones}. We may check who you are first, so that nobody else gets your details.`, "If you aren't happy with our answer, you can complain to the Data Protection Board of India where the law allows."],
       ["Cookies and AI", "Our cookie policy lists every cookie we set. Our page on AI says where AI is and isn't used."],
@@ -45,7 +46,7 @@ export const policies: Record<string, Policy> = {
     title: "Terms and conditions",
     summary: "The terms for using this website and booking with us.",
     sections: [
-      ["Who we are", `${business.legalName ? `This website is run by ${business.legalName} for ${hotel.name}` : `This is the website of ${hotel.name}`}, ${hotel.street}, ${hotel.area}, ${hotel.region}. Phone ${phones}.${business.email ? ` Email ${business.email}.` : ""}${business.gstin ? ` GSTIN ${business.gstin}.` : ""}`],
+      ["Who we are", `${business.legalName && business.legalName !== hotel.name ? `This website is run by ${business.legalName} for ${hotel.name}` : `This is the website of ${hotel.name}`}, ${hotel.street}, ${hotel.area}, ${hotel.region}. Phone ${phones}.${business.email ? ` Email ${business.email}.` : ""}${business.gstin ? ` GSTIN ${business.gstin}.` : ""}`],
       ["What you agree to", "When you book, you agree to these terms, our booking policy and our cancellation and refund policy. Please give correct details, so we can reach you and find your booking."],
       ["Using the website", "Please don't try to get into other people's bookings or the staff pages, interfere with payments, or overload the site."],
       ["Information on the site", "We try to keep descriptions, photos and prices right. If something important to your booking turns out to be wrong, call us and we'll help put it right."],
@@ -59,8 +60,8 @@ export const policies: Record<string, Policy> = {
     summary: "How prices, payments and confirmations work.",
     sections: [
       ["Prices", "Prices are in Indian rupees for the whole room and include taxes. You see the full amount before you pay."],
-      ["Book now or reserve now", ["Book now: pay the full amount today.", `Reserve now: pay ${ADVANCE_PERCENT}% of the total today, after any coupon, and the rest later from your booking page.`]],
-      ["Paying", "Online payments go through Razorpay, by UPI, card or netbanking. We don't see or keep your card details, and we don't set up repeat payments."],
+      ["Book now or reserve now", ["Book now: pay the full amount today.", `Reserve now: pay ${ADVANCE_PERCENT}% of the total today, after any coupon, and the rest online from your booking page, or in cash at the hotel on the day you arrive.`]],
+      ["Paying", "Payments on this website go through Razorpay, by UPI, card or netbanking. We don't see or keep your card details, and we don't set up repeat payments."],
       ["When a booking is confirmed", `We hold your room for ${HOLD_MINUTES} minutes while you pay. The booking is confirmed once your payment or advance has been checked and you see a booking reference marked as booked or reserved. We email your confirmation too.`],
       ["Dates", `Online, you can book up to ${MAX_NIGHTS} nights at a time and up to ${MAX_DAYS_AHEAD} days ahead. For anything longer, call reception.`],
       ["Your room", `You book a particular room by its number. Each room shows how many guests it sleeps. For more guests than that, ask reception before you book, and we provide extra bedding at ${rupees(EXTRA_BEDDING_PAISE)} a night for each one.`],
@@ -70,9 +71,10 @@ export const policies: Record<string, Policy> = {
   },
   cancellation: {
     title: "Cancellations and refunds",
-    summary: "How to cancel, and how refunds reach you.",
+    summary: "How to cancel, what you get back, and how refunds reach you.",
     sections: [
-      ["To cancel or change a booking", `Call reception on ${phones} with your booking reference. Reception will tell you what refund applies before cancelling.`],
+      ["What you get back", [...refundRule, `We count back from ${hotel.latestArrival} on your check-in day, the latest time to arrive.`]],
+      ["To cancel or change a booking", `Call reception on ${phones} with your booking reference. Reception will tell you the exact refund before cancelling.`],
       ["How refunds are paid", "Refunds of online payments go back to the card, UPI account or bank you paid with. Your bank decides how soon the money appears. Money paid at the hotel is refunded by reception."],
       ["If we can't give you the room", "If a payment reaches us after the room has gone to someone else, we refund it in full."],
       ["If a payment fails", "A failed payment doesn't confirm a booking. If money left your account but you have no booking reference marked as booked or reserved, call reception."],

@@ -4,6 +4,7 @@ import type { BookingDetails } from "./bookings";
 import { formatDate, nightsBetween } from "./dates";
 import { plural } from "./format";
 import { brand, hotel } from "./hotel";
+import { refundOf } from "./refunds";
 import { methods, paymentStatus } from "./status";
 
 // PDFKit's built-in Helvetica covers Western European letters only and has no ₹, hence INR.
@@ -107,7 +108,8 @@ export async function receiptPdf(d: BookingDetails, payment: Payment) {
   if (index < 0) throw new Error("Only a verified payment has a receipt");
   const soFar = received.slice(0, index + 1).reduce((n, p) => n + p.amountPaise, 0);
   const kept = payment.status === "paid";
-  const status = kept ? "Received" : payment.status === "refunded" ? "Refunded" : "Refund being processed";
+  const part = refundOf(payment) < payment.amountPaise;
+  const status = kept ? "Received" : payment.status === "refunded" ? (part ? "Part refunded" : "Refunded") : "Refund being processed";
   return page(
     "Payment receipt",
     [["Receipt number", `${b.reference}-${index + 1}`, true], ["Date", `${moment(payment.paidAt!)} IST`], ...guest(d)],
@@ -117,7 +119,8 @@ export async function receiptPdf(d: BookingDetails, payment: Payment) {
         rows: [
           ["For", purposes[payment.kind]], ["Amount", money(payment.amountPaise), true], ["Paid through", payment.method === "razorpay" ? "Razorpay" : `${methods[payment.method]} at reception`],
           ...(reference(payment) ? [["Transaction reference", reference(payment)] as Row] : []), ["Status", status, true],
-          ...(payment.status === "refunded" ? [["Refunded", `${moment(payment.refundedAt!)} IST`] as Row, ...(payment.refundId ? [["Refund reference", payment.refundId] as Row] : [])] : []),
+          ...(!kept && part ? [[payment.status === "refunded" ? "Amount refunded" : "Amount to refund", money(refundOf(payment))] as Row] : []),
+          ...(payment.status === "refunded" ? [["Refunded on", `${moment(payment.refundedAt!)} IST`] as Row, ...(payment.refundId ? [["Refund reference", payment.refundId] as Row] : [])] : []),
         ],
       },
       {

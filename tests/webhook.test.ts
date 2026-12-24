@@ -61,7 +61,7 @@ test("only a genuine, exact payment moves a booking on, and repeats change nothi
 
 test("refund news from Razorpay is recorded, whatever order it comes in", async () => {
   const { booking } = (await findByToken(db, token))!;
-  const [first, second] = await cancelBooking(db, booking.id, true);
+  const [first, second] = await cancelBooking(db, booking.id, 50);
   const news = (event: string, payment_id: string, id: string, amount: number) => send(event, { refund: { entity: { id, payment_id, amount } } });
   const statusOf = async (id: string) => (await findByToken(db, token))!.payments.find((p) => p.id === id)!.status;
 
@@ -70,13 +70,15 @@ test("refund news from Razorpay is recorded, whatever order it comes in", async 
   expect(await statusOf(first.id)).toBe("refund_pending");
   await news("refund.processed", first.paymentId!, "rf1", 100); // a part refund made by hand
   expect(await statusOf(first.id)).toBe("refund_pending");
-  await news("refund.processed", first.paymentId!, "rf1", first.amountPaise);
+  await news("refund.processed", first.paymentId!, "rf1", first.amountPaise); // more than we sent back
+  expect(await statusOf(first.id)).toBe("refund_pending");
+  await news("refund.processed", first.paymentId!, "rf1", first.refundPaise!);
   expect(await statusOf(first.id)).toBe("refunded");
 
   await claimRefund(db, second.id);
   await finishRefund(db, second.id, { id: "rf2", done: true });
-  await news("refund.failed", second.paymentId!, "older", second.amountPaise);
+  await news("refund.failed", second.paymentId!, "older", second.refundPaise!);
   expect(await statusOf(second.id)).toBe("refunded");
-  await news("refund.failed", second.paymentId!, "rf2", second.amountPaise);
+  await news("refund.failed", second.paymentId!, "rf2", second.refundPaise!);
   expect(await statusOf(second.id)).toBe("refund_failed"); // back on the staff list to retry
 });

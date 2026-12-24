@@ -8,10 +8,11 @@ import { GET as download } from "@/app/staff/export/route";
 import { createStaffBooking, findById, freeRooms } from "@/lib/bookings";
 import { addDays, today } from "@/lib/dates";
 import { exportRows, readFilters, searchBookings, snapshot, trends } from "@/lib/desk";
+import { keptOf } from "@/lib/refunds";
 import { currentStaff, passwordMatches, type Role } from "@/lib/staff";
 import { paymentStatus } from "@/lib/status";
 
-const browser = vi.hoisted(() => ({ jar: new Map<string, string>(), ip: 0, refunds: [] as string[], refuse: false }));
+const browser = vi.hoisted(() => ({ jar: new Map<string, string>(), ip: 0, refunds: [] as string[], sent: [] as [number | null, string][], refuse: false }));
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ "x-forwarded-for": `10.0.0.${browser.ip}` }),
   cookies: async () => ({
@@ -25,7 +26,7 @@ vi.mock("next/navigation", () => ({ redirect: (to: string) => { throw new Error(
 vi.mock("@/lib/email", async (original) => ({ ...(await original<object>()), deliver: async () => {} }));
 vi.mock("@/lib/payments", async (original) => ({
   ...(await original<object>()),
-  refundPayment: async (id: string) => { if (browser.refuse) throw new Error("no"); browser.refunds.push(id); return { id: `rfnd_${id}`, done: true }; },
+  refundPayment: async (id: string, part: number | null, key: string) => { browser.sent.push([part, key]); if (browser.refuse) throw new Error("no"); browser.refunds.push(id); return { id: `rfnd_${id}`, done: true }; },
 }));
 
 let db: Db;
@@ -119,7 +120,7 @@ test("every action checks who is asking", async () => {
     }
   }
   as("reception");
-  await expect(desk.cancel({}, form({ id: crypto.randomUUID(), refund: "yes" }))).rejects.toThrow(/to \/staff$/);
+  await expect(desk.cancel({}, form({ id: crypto.randomUUID(), share: 100 }))).rejects.toThrow(/to \/staff$/);
   await expect(download(new Request("http://localhost/staff/export"))).rejects.toThrow(/to \/staff$/);
   as();
   await expect(download(new Request("http://localhost/staff/export"))).rejects.toThrow("to /staff/login");
@@ -183,7 +184,7 @@ test("cancelling with a refund sends online money back and leaves desk money to 
   as("manager");
   const { booking } = await paidOnline(22);
   await desk.takePayment({}, form({ id: booking.id, amount: 500, method: "upi", note: "UPI-1" }));
-  expect((await desk.cancel({}, form({ id: booking.id, refund: "yes" }))).done).toMatch(/refunded online.*hand back ₹500/);
+  expect((await desk.cancel({}, form({ id: booking.id, share: 100 }))).done).toMatch(/refunded online.*hand back ₹500/);
   expect(browser.refunds).toEqual(["pay_22"]);
   let list = (await findById(db, booking.id))!.payments;
   expect(list.map((p) => [p.method, p.status])).toEqual([["razorpay", "refunded"], ["upi", "refund_due"]]);
@@ -196,7 +197,7 @@ test("cancelling with a refund sends online money back and leaves desk money to 
 
   browser.refuse = true;
   const other = await paidOnline(24);
-  expect((await desk.cancel({}, form({ id: other.booking.id, refund: "yes" }))).error).toMatch(/didn't go through/);
+  expect((await desk.cancel({}, form({ id: other.booking.id, share: 100 }))).error).toMatch(/didn't go through/);
   expect((await latest()).action).toMatch(/failed/);
 });
 
@@ -252,6 +253,40 @@ test("search and filters find the right bookings, and payment status matches the
   expect(readFilters({ status: "constructor", money: "x", from: "2026-02-31", q: ["a", "b"] })).toEqual({});
 });
 
+test("part refunds: the right amount is sent, counted and shown everywhere", async () => {
+  as("manager");
+  const before = (await snapshot(db)).revenuePaise;
+  const { booking, payment } = await paidOnline(26);
+  await desk.takePayment({}, form({ id: booking.id, amount: 500, method: "cash" }));
+  expect((await desk.cancel({}, form({ id: booking.id, share: 70 }))).error).toBeTruthy(); // not one of the hotel's shares
+  as("reception");
+  await expect(desk.cancel({}, form({ id: booking.id, share: 50 }))).rejects.toThrow(/to \/staff$/);
+  as("manager");
+  expect((await desk.cancel({}, form({ id: booking.id, share: 50 }))).done).toMatch(/hand back ₹250/);
+  expect(browser.sent.at(-1)).toEqual([45000, `${payment.id}-first`]);
+  const shown = async () => { const { rows } = await searchBookings(db, { q: booking.reference }); return [rows[0].money, rows[0].paidPaise]; };
+  expect(await shown()).toEqual(["Refund being processed", 70000]);
+  const desks = (await findById(db, booking.id))!.payments[1].id;
+  await desk.refund({}, form({ id: desks, share: 100 })); // too late to change the amount
+  const found = (await findById(db, booking.id))!;
+  expect([paymentStatus(found), found.paidPaise]).toEqual(["Part refunded", 70000]);
+  expect(await shown()).toEqual(["Part refunded", 70000]);
+  expect((await snapshot(db)).revenuePaise).toBe(before + 70000);
+});
+
+test("money kept at cancelling can be refunded later, and a lost answer reuses its key", async () => {
+  as("reception");
+  const { booking, payment } = await paidOnline(28);
+  await desk.cancel({}, form({ id: booking.id }));
+  as("manager");
+  expect((await desk.refund({}, form({ id: payment.id }))).error).toMatch(/how much/);
+  browser.refuse = true;
+  expect((await desk.refund({}, form({ id: payment.id, share: 30 }))).error).toMatch(/didn't go through/);
+  browser.refuse = false;
+  expect((await desk.refund({}, form({ id: payment.id }))).done).toBe("Refunded.");
+  expect(browser.sent.slice(-2)).toEqual([[27000, `${payment.id}-first`], [27000, `${payment.id}-first`]]);
+});
+
 test("a hold that ran out shows as unpaid in time, not as waiting", async () => {
   const [b] = await db.insert(bookings).values({ token: "old", reference: "GUL-OLD", roomId: room.id, checkIn: day(60), checkOut: day(61), guests: 1, guestName: "Gone", plan: "full", subtotalPaise: 100, totalPaise: 100, status: "held", source: "web", holdExpiresAt: new Date(Date.now() - 1000) }).returning();
   expect((await searchBookings(db, { status: "expired" })).rows.map((r) => r.booking.id)).toEqual([b.id]);
@@ -267,7 +302,7 @@ test("dashboard rooms always add up, and money matches the payments", async () =
   expect([s.rooms, s.available, s.occupied, s.reserved, s.closed]).toEqual([3, 0, 1, 1, 1]);
   expect(s.arrivals.map((a) => a.booking.guestName)).toEqual(["Arriving"]);
   expect(s.departures.map((a) => a.booking.guestName)).toEqual(["Here", "Arriving"]);
-  const kept = (await db.select().from(payments).where(eq(payments.status, "paid"))).reduce((n, p) => n + p.amountPaise, 0);
+  const kept = (await db.select().from(payments)).reduce((n, p) => n + keptOf(p), 0);
   expect(s.revenuePaise).toBe(kept);
   const owed = (await db.select().from(bookings).where(and(eq(bookings.status, "confirmed")))).map(async (b) => (b.totalPaise ? (await findById(db, b.id))!.balancePaise : 0));
   expect(s.owedPaise).toBe((await Promise.all(owed)).reduce((a, b) => a + b, 0));

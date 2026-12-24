@@ -46,7 +46,7 @@ export default async function Rooms({ searchParams }: PageProps<"/rooms">) {
             ? <>No room is free on every night. Try other dates or call <a className="link" href={hotel.phones[0].href}>{hotel.phones[0].label}</a>.</>
             : needsBedding
             ? <>For {plural(stay.guests, "guest")}, ask us for extra bedding before you book ({rupees(EXTRA_BEDDING_PAISE)} a night for each one, on top of the room price), or book more than one room.</>
-            : <>Book now and pay in full, or reserve with {ADVANCE_PERCENT}% and pay the rest later.</>}
+            : <>Book now and pay in full, or reserve with {ADVANCE_PERCENT}% and pay the rest online or in cash when you arrive.</>}
         </p>
         <ul className="mt-6 divide-y divide-line">
           {rooms.map((room) => {

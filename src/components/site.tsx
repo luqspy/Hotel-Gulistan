@@ -54,7 +54,7 @@ export function Footer() {
           <li><CookieSettings className="tap" /></li>
         </ul>
       </div>
-      <p className="shell border-t border-white/15 py-5 text-ivory/75">© 2026 Suhaffinity. All Rights Reserved.</p>
+      <p className="shell border-t border-white/15 py-5 text-ivory/75">© 2026 Suhaffinity.ltd.co. All rights reserved.</p>
     </footer>
   );
 }

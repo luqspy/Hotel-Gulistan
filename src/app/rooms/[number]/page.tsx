@@ -63,7 +63,7 @@ export default async function RoomPage({ params, searchParams }: PageProps<"/roo
             </StayForm>
           </div>
           <p className="mt-4">More than {plural(room.maxGuests, "guest")}? <a className="link" href={beddingRequest(room, valid && stay.guests > room.maxGuests ? stay : undefined)}>Ask us for extra bedding</a> before you book. Each one costs {rupees(EXTRA_BEDDING_PAISE)} a night.</p>
-          <p className="mt-4">Book now means you pay in full. Reserve now means you pay {ADVANCE_PERCENT}% today and the rest later.</p>
+          <p className="mt-4">Book now means you pay in full. Reserve now means you pay {ADVANCE_PERCENT}% today and the rest online or in cash when you arrive.</p>
         </section>
       </div>
     </Page>

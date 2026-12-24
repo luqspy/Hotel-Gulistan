@@ -6,6 +6,7 @@ import { formatDate, nightsBetween } from "./dates";
 import { localMode, siteUrl } from "./env";
 import { plural, rupees } from "./format";
 import { brand, hotel } from "./hotel";
+import { refundOf } from "./refunds";
 import { confirmationPdf, receiptPdf, receivedPayments } from "./pdf";
 
 type Kind = "confirmed" | "balance" | "refund_due" | "cancelled" | "refunded";
@@ -27,7 +28,7 @@ function guestMessage(d: Details, kind: Kind, payment?: Payment): Message {
       return {
         subject: balance ? `Your room is reserved: ${b.reference}` : `Your stay is booked: ${b.reference}`,
         heading: balance ? "Your room is reserved" : "Your stay is booked",
-        intro: `Thank you, ${b.guestName}. We have your ${balance ? `advance of ${amount}` : "payment"} and the room is yours. ${balance ? `You can pay the remaining ${rupees(balance)} online from your booking page. ` : ""}Your confirmation and receipt are attached. Please arrive before ${hotel.latestArrival}.`,
+        intro: `Thank you, ${b.guestName}. We have your ${balance ? `advance of ${amount}` : "payment"} and the room is yours. ${balance ? `You can pay the remaining ${rupees(balance)} online from your booking page, or in cash on the day you arrive. ` : ""}Your confirmation and receipt are attached. Please arrive before ${hotel.latestArrival}.`,
       };
     case "balance":
       return { subject: `Your stay is fully paid: ${b.reference}`, heading: "Your stay is fully paid", intro: `Thank you, ${b.guestName}. We have your ${amount}, and there is nothing left to pay for the room. Your updated confirmation and receipt are attached.` };
@@ -37,8 +38,12 @@ function guestMessage(d: Details, kind: Kind, payment?: Payment): Message {
         : { subject: `We couldn't confirm your room: ${b.reference}`, heading: "We couldn't confirm your room", intro: `Sorry, ${b.guestName}. Your payment of ${amount} reached us after your hold had ended, and we could no longer keep the booking. You don't have a room for these dates. Reception will refund you in full. Call us if you'd like help finding another room.` };
     case "cancelled":
       return { subject: `Your booking is cancelled: ${b.reference}`, heading: "Your booking is cancelled", intro: `${b.guestName}, your booking is cancelled. If a refund is due, we'll email you again when it's sent.` };
-    case "refunded":
-      return { subject: `${payment?.method === "razorpay" ? "Your refund is on its way" : "You have been refunded"}: ${b.reference}`, heading: payment?.method === "razorpay" ? "Your refund is on its way" : "You have been refunded", intro: payment?.method === "razorpay" ? `${b.guestName}, we have refunded ${amount} to the way you paid. Your bank decides how soon it appears.` : `${b.guestName}, reception has refunded your ${amount}.` };
+    case "refunded": {
+      const part = refundOf(payment!) < payment!.amountPaise;
+      const sum = part ? `${rupees(refundOf(payment!))} of your ${amount}` : `your ${amount}`;
+      const why = part ? " This follows our cancellation policy." : "";
+      return { subject: `${payment?.method === "razorpay" ? "Your refund is on its way" : "You have been refunded"}: ${b.reference}`, heading: payment?.method === "razorpay" ? "Your refund is on its way" : "You have been refunded", intro: payment?.method === "razorpay" ? `${b.guestName}, we have refunded ${sum} to the way you paid.${why} Your bank decides how soon it appears.` : `${b.guestName}, reception has refunded ${sum}.${why}` };
+    }
   }
 }
 
@@ -70,7 +75,7 @@ function render(d: Details, kind: Kind, m: Message, link: { label: string; url: 
     ["Total", `${rupees(b.totalPaise)}, taxes included`],
     ...(b.status === "confirmed" ? [["Paid", rupees(d.paidPaise)] as [string, string]] : []),
     ...(b.status === "confirmed" ? [["Still to pay", rupees(balance)] as [string, string]] : []),
-    ["Payment status", moneyStatus[kind] || (balance ? "Advance paid" : "Paid in full")],
+    ["Payment status", (kind === "refunded" && refundOf(payment!) < payment!.amountPaise ? "Part refunded" : moneyStatus[kind]) || (balance ? "Advance paid" : "Paid in full")],
     ...(payment?.paymentId ? [["Transaction reference", payment.paymentId] as [string, string]] : []),
   ];
   return layout(m, rows, link);

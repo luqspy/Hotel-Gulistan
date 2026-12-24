@@ -8,7 +8,7 @@ const answers = [
   ["More than two people?", `Every room sleeps two. For more, ask reception before you book and we'll provide extra bedding, at ${rupees(EXTRA_BEDDING_PAISE)} a night for each one.`],
   ["Is breakfast included?", "Ask reception before you book."],
   ["Is there hot water?", "The bathrooms have their own water heaters."],
-  ["How do I pay?", `Online, by UPI, card or netbanking. Pay in full when you book, or pay ${ADVANCE_PERCENT}% to reserve and the rest later. Taxes are already in the price.`],
+  ["How do I pay?", `Online, by UPI, card or netbanking. Pay in full when you book, or pay ${ADVANCE_PERCENT}% to reserve and the rest online or in cash on the day you arrive. Taxes are already in the price.`],
 ];
 
 export function GoodToKnow() {
@@ -20,7 +20,7 @@ export function GoodToKnow() {
           {answers.map(([q, a]) => <div key={q}><dt className="font-display text-2xl">{q}</dt><dd className="mt-2 max-w-md">{a}</dd></div>)}
           <div>
             <dt className="font-display text-2xl">Can I change or cancel?</dt>
-            <dd className="mt-2 max-w-md">Call reception with your booking reference. They&apos;ll tell you what refund applies. <Link className="link" href="/policies/cancellation">Read the policy</Link></dd>
+            <dd className="mt-2 max-w-md">Cancel 48 hours or more before check-in for a full refund. From 48 to 24 hours before, you get 50% back, and later than that 30%. Call reception with your booking reference. <Link className="link" href="/policies/cancellation">Read the policy</Link></dd>
           </div>
           <div>
             <dt className="font-display text-2xl">Something else?</dt>

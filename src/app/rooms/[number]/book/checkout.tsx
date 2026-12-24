@@ -66,7 +66,7 @@ export function Checkout({ room, stay, startPlan, startPrice, payable }: Props) 
 
   const plans: [Plan, string, string][] = [
     ["full", "Book now", `Pay ${rupees(price.totalPaise)} today. Nothing more to pay for the room.`],
-    ["advance", "Reserve now", `Pay ${rupees(dueNow(price.totalPaise, "advance"))} today (${ADVANCE_PERCENT}%). Pay the other ${rupees(price.totalPaise - dueNow(price.totalPaise, "advance"))} later, online.`],
+    ["advance", "Reserve now", `Pay ${rupees(dueNow(price.totalPaise, "advance"))} today (${ADVANCE_PERCENT}%). Pay the other ${rupees(price.totalPaise - dueNow(price.totalPaise, "advance"))} later, online or in cash when you arrive.`],
   ];
 
   return (

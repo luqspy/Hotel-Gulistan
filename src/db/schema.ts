@@ -113,12 +113,15 @@ export const payments = pgTable(
     status: text({ enum: ["created", "paid", "refund_due", "refund_pending", "refund_failed", "refunded", "void"] }).notNull().default("created"),
     /** Why the last attempt failed, in Razorpay's words. */
     failure: text(),
+    /** Set when a cancelled booking gets part of a payment back. Empty means all of it. */
+    refundPaise: integer("refund_paise"),
+    /** Razorpay's last refund for this payment, including one that failed. */
     refundId: text("refund_id"),
     createdAt: at("created_at").notNull().defaultNow(),
     paidAt: at("paid_at"),
     refundedAt: at("refunded_at"),
   },
-  (t) => [index("payments_booking").on(t.bookingId), check("payments_amount", sql`${t.amountPaise} >= 100`), check("payments_order", sql`${t.method} <> 'razorpay' or ${t.orderId} is not null`)],
+  (t) => [index("payments_booking").on(t.bookingId), check("payments_amount", sql`${t.amountPaise} >= 100`), check("payments_refund", sql`${t.refundPaise} between 100 and ${t.amountPaise}`), check("payments_order", sql`${t.method} <> 'razorpay' or ${t.orderId} is not null`)],
 );
 
 /** One row for each address asking to sign in. Asking again replaces the code. */
