@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { PageLink } from "@/components/glass";
 import { Page } from "@/components/site";
 import { StayForm } from "@/components/stay-form";
 import { getDb } from "@/db";
@@ -37,7 +36,7 @@ export default async function RoomPage({ params, searchParams }: PageProps<"/roo
       </div>
       <div className="shell grid gap-12 py-12 md:grid-cols-[1.2fr_1fr] md:gap-16">
         <div>
-          <PageLink className="link" href={valid ? `/rooms?${stayQuery(stay)}` : "/rooms"}>All rooms</PageLink>
+          <Link className="link" href={valid ? `/rooms?${stayQuery(stay)}` : "/rooms"}>All rooms</Link>
           <p className="mt-5 font-semibold text-muted">Room {room.number}</p>
           <h1 className="text-4xl md:text-5xl">{room.name}</h1>
           <p className="mt-4"><strong className="text-2xl">{rupees(room.pricePaise)}</strong> a night, taxes included</p>

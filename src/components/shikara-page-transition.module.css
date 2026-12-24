@@ -1,0 +1,43 @@
+/* The Shikara page change. Everything is placed on a "stage" with the photo's own shape, so nothing is ever stretched. */
+.film {
+  position: fixed; inset: 0; z-index: 60; overflow: hidden; container-type: size; opacity: 0;
+  background: #14120f; touch-action: none; user-select: none; contain: strict;
+}
+.calm { position: fixed; inset: 0; z-index: 60; opacity: 0; background: #14120f; }
+
+/* Covers the screen at any shape. --w is the stage's width; phones get a closer crop. The shore sits 40% of the way down. */
+.stage {
+  --ratio: 0.46258; /* 853 / 1844 */
+  --w: max(100cqw, 130cqh * var(--ratio));
+  position: absolute; width: var(--w); aspect-ratio: 853 / 1844;
+  left: clamp(100cqw - var(--w), 50cqw - var(--w) * 0.551, 0px);
+  top: clamp(100cqh - var(--w) / var(--ratio), 40cqh - var(--w) / var(--ratio) * 0.476, 0px);
+}
+.lake { position: absolute; inset: 0; transform-origin: 55.1% 47.6%; }
+.lake img { position: absolute; inset: 0; width: 100%; height: 100%; }
+.soft { position: absolute; inset: 0; opacity: 0; }
+
+/* Two copies of the water, seen only through soft horizontal bands, slide a few pixels against each other. */
+.water {
+  position: absolute; inset: 48.6% 0 0; overflow: hidden; opacity: 0.75;
+  mask-image: repeating-linear-gradient(transparent 0, #000 5px 8px, transparent 14px 19px);
+}
+.water + .water { mask-image: repeating-linear-gradient(transparent 0 9px, #000 15px 18px, transparent 25px 31px); }
+.water img { inset: auto 0 0; height: calc(var(--w) / var(--ratio)); }
+
+/* Drawn five times its size in the photo and scaled down to start, so it stays as sharp as it can when it is near. */
+.boat {
+  --b: calc(var(--w) * 170 / 853 * 5);
+  position: absolute; width: var(--b); aspect-ratio: 170 / 205; will-change: transform;
+  left: calc(var(--w) * 0.551 - var(--b) * 0.588);
+  top: calc(var(--w) / var(--ratio) * 0.5 - var(--b) * 205 / 170 * 0.205);
+  transform-origin: 58.8% 20.5%;
+}
+.boat img { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* Rings spreading from the hull. They sit behind the boat and grow with it. */
+.ripple {
+  position: absolute; left: 60.5%; top: 46%; width: 62%; aspect-ratio: 5.2; border-radius: 50%; translate: -50% -50%; opacity: 0;
+  background: radial-gradient(closest-side, transparent 72%, rgb(255 255 255 / 0.5) 84%, rgb(20 50 80 / 0.28) 92%, transparent);
+}
+
+.dusk { position: absolute; inset: 0; opacity: 0; background: radial-gradient(ellipse 90% 80% at 50% 45%, rgb(20 18 15 / 0.35), rgb(20 18 15 / 0.92)); }

@@ -96,11 +96,5 @@ html:has(.cookies) .lift { translate: 0 -15.25rem; @media (min-width: 40rem) { t
 html:has(.cookies) .lift h1 { text-shadow: 0 0 0.35em rgb(20 18 15 / 0.75), 0 0 1.1em rgb(20 18 15 / 0.6); } /* It may sit over bright cloud there. */
 @media (prefers-reduced-motion: reduce) { .lift { transition: none; } }
 
-/* Glass Shatter: copies of the old page, shown for about half a second. */
-.glass { position: fixed; inset: 0; z-index: 60; overflow: hidden; }
-.glass > * { position: absolute; inset: 0; }
-.glass-pane { overflow: hidden; background: var(--color-ivory); scroll-behavior: auto; scrollbar-width: none; }
-.glass-pane * { animation: none !important; transition: none !important; will-change: auto !important; }
-
 /* Two date fields share a row on phones, so give the date room to show in full. */
 @media (max-width: 480px) { input[type="date"] { padding-inline: 0.45rem; font-size: 0.95rem; } }

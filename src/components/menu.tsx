@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { hotel, links } from "@/lib/hotel";
-import { PageLink } from "./glass";
+import { PageLink } from "./shikara-page-transition";
 
 /** The menu for phones and small tablets. Wider screens show the links in the bar. */
 export function Menu() {
@@ -37,7 +37,7 @@ export function Menu() {
         <div className="mt-5 flex flex-wrap gap-x-8">
           {hotel.phones.map((p) => <a key={p.href} href={p.href} className="tap">{p.label}</a>)}
           <a href={hotel.whatsapp} className="tap">WhatsApp</a>
-          <PageLink href="/account" className="tap" onClick={() => setOpen(false)}>My bookings</PageLink>
+          <Link href="/account" className="tap" onClick={() => setOpen(false)}>My bookings</Link>
         </div>
       </nav>
     </div>

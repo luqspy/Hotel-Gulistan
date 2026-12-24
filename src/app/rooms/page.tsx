@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Image from "next/image";
-import { PageLink } from "@/components/glass";
+import Link from "next/link";
 import { GoodToKnow } from "@/components/good-to-know";
 import { Page } from "@/components/site";
 import { StayForm } from "@/components/stay-form";
@@ -54,7 +54,7 @@ export default async function Rooms({ searchParams }: PageProps<"/rooms">) {
                 {main ? <Image src={main.photo} alt={main.alt} placeholder="blur" sizes="(min-width: 768px) 18rem, 100vw" className="aspect-[4/3] w-full object-cover" /> : <div className="hidden md:block" />}
                 <div>
                   <p className="font-semibold text-muted">Room {room.number}</p>
-                  <h3 className="text-2xl"><PageLink className="hover:underline" href={searched ? `${page}?${stayQuery(stay)}` : page}>{room.name}</PageLink></h3>
+                  <h3 className="text-2xl"><Link className="hover:underline" href={searched ? `${page}?${stayQuery(stay)}` : page}>{room.name}</Link></h3>
                   <p className="mt-2 max-w-md">{room.description}</p>
                   <p className="mt-2 text-muted">{[`Sleeps ${room.maxGuests}`, ...room.facilities].join(" · ")}</p>
                 </div>
@@ -63,8 +63,8 @@ export default async function Rooms({ searchParams }: PageProps<"/rooms">) {
                   <p className="text-muted">{searched ? `${rupees(priceStay(room.pricePaise, stay).totalPaise)} for ${plural(nights, "night")}, taxes included` : "Taxes included"}</p>
                   <p className={`mt-1 font-semibold ${searched ? "text-leaf" : "text-muted"}`}>{searched ? "Free on your dates" : "Choose dates to see if it’s free"}</p>
                   <div className="mt-4 flex gap-3 md:justify-end">
-                    <PageLink className="btn" href={checkout("full")}>Book now<span className="sr-only">, room {room.number}</span></PageLink>
-                    <PageLink className="btn-plain" href={checkout("advance")}>Reserve now<span className="sr-only">, room {room.number}</span></PageLink>
+                    <Link className="btn" href={checkout("full")}>Book now<span className="sr-only">, room {room.number}</span></Link>
+                    <Link className="btn-plain" href={checkout("advance")}>Reserve now<span className="sr-only">, room {room.number}</span></Link>
                   </div>
                 </div>
               </li>

@@ -1,15 +1,14 @@
 import Link from "next/link";
 import { hotel, links } from "@/lib/hotel";
 import { policies } from "@/lib/policies";
-import { PageLink } from "./glass";
+import { PageLink } from "./shikara-page-transition";
 import { CookieBanner, CookieSettings } from "./cookies";
 import { HomeHeader } from "./home-header";
 import { Logo } from "./logo";
 import { Menu } from "./menu";
 
-/** Links to other pages shatter; links to a place on the home page just go there. */
 export function NavLink({ href, ...props }: { href: string; className?: string; children: React.ReactNode; onClick?: () => void }) {
-  return href.includes("#") ? <Link href={href} {...props} /> : <PageLink href={href} {...props} />;
+  return <PageLink href={href} {...props} />;
 }
 
 function Bar({ home }: { home?: boolean }) {
@@ -25,8 +24,8 @@ function Bar({ home }: { home?: boolean }) {
         </div>
         <Logo />
         <div className="flex items-center justify-end gap-8 self-stretch font-semibold">
-          <PageLink href="/account" className={`tap whitespace-nowrap max-lg:hidden ${home ? "lg:mr-10" : ""}`}>My bookings</PageLink>
-          {!home && <PageLink href="/rooms" className="btn gap-0 self-stretch rounded-none px-5 after:hidden lg:px-9">Book<span className="sr-only sm:not-sr-only">&nbsp;a room</span></PageLink>}
+          <Link href="/account" className={`tap whitespace-nowrap max-lg:hidden ${home ? "lg:mr-10" : ""}`}>My bookings</Link>
+          {!home && <Link href="/rooms" className="btn gap-0 self-stretch rounded-none px-5 after:hidden lg:px-9">Book<span className="sr-only sm:not-sr-only">&nbsp;a room</span></Link>}
         </div>
       </div>
     </>
@@ -48,7 +47,7 @@ export function Footer() {
         </ul>
         <ul>
           {links.map((l) => <li key={l.href}><NavLink className="tap" href={l.href}>{l.label}</NavLink></li>)}
-          <li><PageLink className="tap" href="/account">My bookings</PageLink></li>
+          <li><Link className="tap" href="/account">My bookings</Link></li>
         </ul>
         <ul>
           {Object.entries(policies).map(([slug, { title }]) => <li key={slug}><Link className="tap" href={`/policies/${slug}`}>{title}</Link></li>)}

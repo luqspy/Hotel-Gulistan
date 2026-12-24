@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { StaySummary } from "@/components/stay-summary";
-import { useGlass } from "@/components/glass";
 import { rupees } from "@/lib/format";
 import { HOLD_MINUTES, hotel } from "@/lib/hotel";
 import { ADVANCE_PERCENT, dueNow, type Plan, type Price } from "@/lib/pricing";
@@ -24,7 +24,7 @@ async function send(url: string, body: object) {
 }
 
 export function Checkout({ room, stay, startPlan, startPrice, payable }: Props) {
-  const go = useGlass();
+  const router = useRouter();
   const [plan, setPlan] = useState(startPlan);
   const [price, setPrice] = useState(startPrice);
   const [code, setCode] = useState("");
@@ -59,7 +59,7 @@ export function Checkout({ room, stay, startPlan, startPrice, payable }: Props) 
     setBusy("booking");
     setError("");
     const { result, error } = await send("/api/bookings", { ...form, ...stay, roomId: room.id, plan, couponCode: applied || undefined, expectedPaise: price.totalPaise });
-    if (result) return go(`/booking/${result.token}`, undefined, true);
+    if (result) return router.push(`/booking/${result.token}`);
     setError(error!);
     setBusy("");
   }

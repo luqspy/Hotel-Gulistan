@@ -35,8 +35,10 @@ Checks: `npm test`, `npm run lint`, `npm run typecheck`, `npm run build`.
 - `src/components/sunset.tsx` moves from golden hour to sunset to Dal Lake at night as the page scrolls. Its layers are made
   from two photos by `scripts/hero.mjs`. To change them, replace `photos-original/hotel-exterior-1.jpg` or
   `dal-lake-night.jpg` and run `npm run photos`. A new hotel photo also needs a new crop and roof outline in that script.
-- `src/components/glass.tsx` is the Glass Shatter page change. Use `PageLink` for links between main pages and plain `Link`
-  for everything else. The next page starts loading at once, and Back and Forward never use the effect.
+- `src/components/shikara-page-transition.tsx` plays when a `PageLink` leads from the home page to Rooms: Dal Lake, with a
+  Shikara coming towards the visitor. `plays` at the top of the file decides which links use it. All other links, Back and
+  Forward open at once. The pictures in `src/assets/shikara` are made from `photos-original/dal-lake-shikara.webp` by
+  `scripts/shikara.py`. A new photo also needs new boat outlines in that script.
 - Visitors who ask their device for less motion get fades instead of movement in both.
 - The night photo is "Lake Dal on a moonlit night" by Debapriya Hore, from Wikimedia Commons, released as CC0.
 

@@ -1,5 +1,5 @@
 import Image from "next/image";
-import { PageLink } from "@/components/glass";
+import { PageLink } from "@/components/shikara-page-transition";
 import { HotelMap } from "@/components/map";
 import { Page } from "@/components/site";
 import { Sunset } from "@/components/sunset";

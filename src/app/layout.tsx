@@ -3,7 +3,7 @@ import { Cormorant_Garamond, Figtree } from "next/font/google";
 import { siteUrl } from "@/lib/env";
 import { hotel } from "@/lib/hotel";
 import { ButtonLight } from "@/components/button-light";
-import { Glass } from "@/components/glass";
+import { ShikaraPageTransition } from "@/components/shikara-page-transition";
 import "./globals.css";
 
 const heading = Cormorant_Garamond({ subsets: ["latin"], weight: ["500", "600"], variable: "--font-heading" });
@@ -22,7 +22,7 @@ export const viewport: Viewport = { themeColor: "#faf7f0" };
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={`${heading.variable} ${body.variable}`} data-scroll-behavior="smooth">
-      <body><Glass>{children}</Glass><ButtonLight /></body>
+      <body><ShikaraPageTransition>{children}</ShikaraPageTransition><ButtonLight /></body>
     </html>
   );
 }
