@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Cormorant_Garamond, Figtree } from "next/font/google";
 import { siteUrl } from "@/lib/env";
 import { hotel } from "@/lib/hotel";
+import { ButtonLight } from "@/components/button-light";
 import { Glass } from "@/components/glass";
 import "./globals.css";
 
@@ -21,7 +22,7 @@ export const viewport: Viewport = { themeColor: "#faf7f0" };
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={`${heading.variable} ${body.variable}`} data-scroll-behavior="smooth">
-      <body><Glass>{children}</Glass></body>
+      <body><Glass>{children}</Glass><ButtonLight /></body>
     </html>
   );
 }

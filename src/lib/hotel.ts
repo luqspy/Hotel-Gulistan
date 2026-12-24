@@ -35,4 +35,4 @@ export const links = [
 ];
 
 /** Colours for emails and PDFs, which can't use the website's stylesheet. */
-export const brand = { ink: "#23211e", accent: "#d3ad6c", button: "#23211e", muted: "#686257", line: "#ddd4c4", page: "#f3eee4" };
+export const brand = { ink: "#23211e", accent: "#d3ad6c", button: "#a8471d", muted: "#686257", line: "#ddd4c4", page: "#f3eee4" };

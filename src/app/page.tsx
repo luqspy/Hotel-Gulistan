@@ -1,4 +1,4 @@
-import Image, { type StaticImageData } from "next/image";
+import Image from "next/image";
 import { PageLink } from "@/components/glass";
 import { HotelMap } from "@/components/map";
 import { Page } from "@/components/site";
@@ -11,20 +11,9 @@ import { hotel } from "@/lib/hotel";
 import garden from "@/assets/photos/garden.jpg";
 import lane from "@/assets/photos/lane.jpg";
 import lounge from "@/assets/photos/lounge.jpg";
-import cream from "@/assets/photos/room-cream.jpg";
-import lilac from "@/assets/photos/room-lilac.jpg";
-import peach from "@/assets/photos/room-peach.jpg";
-import white from "@/assets/photos/room-white.jpg";
 import sign from "@/assets/photos/sign.jpg";
 
 export const dynamic = "force-dynamic";
-
-const colours: { photo: StaticImageData; name: string; alt: string }[] = [
-  { photo: peach, name: "Peach", alt: "Peach-coloured room with a wooden bed and tall window" },
-  { photo: lilac, name: "Lilac", alt: "Lilac room with a bed beside a wide window" },
-  { photo: white, name: "White and green", alt: "White room with green trim, a green carpet and a wooden bed" },
-  { photo: cream, name: "Cream", alt: "Cream room with blue trim and two beds" },
-];
 
 const nearby = [
   ["Out on the water", "Shikaras, the lake's long canopied boats, leave from the steps along Boulevard Road. At dawn, growers trade vegetables boat to boat at the floating market."],
@@ -59,7 +48,7 @@ export default async function Home() {
           <section className="flex min-h-svh items-end">
             <div className="lift shell flex flex-col items-start gap-x-12 gap-y-7 pb-14 md:flex-row md:items-end md:justify-between md:pb-16">
               <h1 className="rise max-w-3xl text-[clamp(2.9rem,7.2vw,6.25rem)]">Home away from home, in Srinagar</h1>
-              <div className="rise shrink-0 md:pb-3" style={{ animationDelay: "180ms" }}><PageLink href="/rooms" className="btn-gold min-w-44">View Rooms</PageLink></div>
+              <div className="rise shrink-0 md:pb-3" style={{ animationDelay: "180ms" }}><PageLink href="/rooms" className="btn min-w-44">View Rooms</PageLink></div>
             </div>
           </section>
         }
@@ -85,16 +74,6 @@ export default async function Home() {
                 <figcaption className="mt-5 max-w-md"><h2 className="text-4xl md:text-5xl">The garden</h2><p className="mt-3">A green lawn and a bank of flowers, right under the blue-framed windows.</p></figcaption>
               </figure>
             </div>
-            <h2 className="mt-28 max-w-2xl text-4xl md:mt-36 md:text-5xl">Every room has its own colour</h2>
-            <p className="mt-4 max-w-xl">The walls change from door to door, and you choose the exact room when you book.</p>
-            <ul className="mt-10 grid grid-cols-2 gap-5 lg:grid-cols-4 lg:gap-8">
-              {colours.map((c) => (
-                <li key={c.name}>
-                  <div className="arch"><Image src={c.photo} alt={c.alt} placeholder="blur" sizes="(min-width: 1024px) 25vw, 50vw" className="aspect-[3/4] w-full object-cover" /></div>
-                  <p className="mt-3 font-display text-xl">{c.name}</p>
-                </li>
-              ))}
-            </ul>
           </section>
         }
         night={
@@ -126,7 +105,7 @@ export default async function Home() {
               {hotel.phones.map((p) => <li key={p.href}><a className="tap" href={p.href}>{p.label}</a></li>)}
             </ul>
             <div className="mt-6 flex flex-wrap gap-3">
-              <a href={hotel.directions} className="btn-gold">Get directions</a>
+              <a href={hotel.directions} className="btn">Get directions</a>
               <a href={hotel.whatsapp} className="btn-light">WhatsApp us</a>
             </div>
           </div>

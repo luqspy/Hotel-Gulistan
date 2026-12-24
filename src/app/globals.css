@@ -1,6 +1,6 @@
 @import "tailwindcss";
 
-/* Charcoal, ivory and muted gold. The photographs bring the rest of the colour. */
+/* Charcoal, ivory and muted gold, with rusty orange for buttons. The photographs bring the rest of the colour. */
 @theme {
   --color-*: initial;
   --color-white: #ffffff;
@@ -12,6 +12,8 @@
   --color-muted: #686257;
   --color-gold: #d3ad6c;      /* on charcoal and photos */
   --color-gold-deep: #80601f; /* on ivory, where the lighter gold is too pale to read */
+  --color-rust: #a8471d;      /* buttons */
+  --color-rust-deep: #8a3612; /* buttons under the pointer: dark enough that the light never hides the words */
   --color-danger: #a3281f;
   --color-leaf: #2b6143;
   --font-sans: var(--font-body), system-ui, sans-serif;
@@ -35,29 +37,38 @@
 
 @utility shell { width: min(74rem, 100% - 2.5rem); margin-inline: auto; }
 
-/* The hotel's windows: a shallow arch. */
-@utility arch { overflow: hidden; border-radius: 50% 50% 0 0 / 24% 24% 0 0; }
-
-/* Buttons fill from below like water rising in a glass. The curved top edge flattens as it arrives. */
+/* Buttons are lit from inside, like coloured glass. button-light.tsx moves the light by setting --lx, --ly and the rest. */
 @utility btn-base {
-  position: relative; isolation: isolate; overflow: hidden;
+  position: relative; isolation: isolate;
   display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
-  min-height: 3rem; padding: 0.6rem 1.5rem; border-radius: 0.15rem; font-weight: 600; text-align: center;
-  transition: color 300ms, scale 150ms;
+  min-height: 3rem; padding: 0.6rem 1.5rem; border-radius: 0.6rem; font-weight: 600; text-align: center;
+  transition: background-color 300ms, color 300ms, scale 150ms;
   &::before {
-    content: ""; position: absolute; z-index: -1; inset: -10% -15% -60%; background: var(--fill);
-    border-radius: 50% 50% 0 0 / 3rem 3rem 0 0; translate: 0 102%;
-    transition: translate 550ms cubic-bezier(0.22, 1, 0.36, 1), border-radius 550ms;
+    content: ""; position: absolute; z-index: -1; inset: 0; border-radius: inherit; pointer-events: none; opacity: var(--lit, 0);
+    background: radial-gradient(circle var(--lr, 0px) at var(--lx, 50%) var(--ly, 50%), rgb(var(--glow) / var(--glow-max)), rgb(var(--glow) / calc(var(--glow-max) * 0.7)) 30%, rgb(var(--glow) / calc(var(--glow-max) * 0.38)) 55%, rgb(var(--glow) / calc(var(--glow-max) * 0.13)) 80%, transparent);
   }
-  @media (hover: hover) { &:hover:not(:disabled)::before { translate: 0 0; border-radius: 0; } &:hover:not(:disabled) { color: var(--fill-text); } }
+  /* The rim: a band just outside the button. The mask cuts out its middle. */
+  &::after {
+    content: ""; position: absolute; inset: -4px; padding: 4px; border-radius: calc(0.6rem + 4px); pointer-events: none;
+    background:
+      conic-gradient(from var(--la, 0deg), transparent, rgb(var(--shine) / var(--edge, 0)) var(--lw, 30deg), transparent calc(var(--lw, 30deg) * 2)),
+      linear-gradient(rgb(var(--rim) / 0.45), rgb(var(--rim) / 0.2));
+    mask: linear-gradient(#000 0 0) border-box exclude, linear-gradient(#000 0 0) content-box;
+  }
+  &:focus-visible { outline-offset: 6px; }
   &:active:not(:disabled) { scale: 0.98; }
   &:disabled { opacity: 0.6; cursor: wait; }
-  @media (prefers-reduced-motion: reduce) { &, &::before { transition: none; } &:active:not(:disabled) { scale: none; } }
+  @media (prefers-reduced-motion: reduce) { transition: none; &:active:not(:disabled) { scale: none; } }
 }
-@utility btn { @apply btn-base; --fill: var(--color-gold); --fill-text: var(--color-ink); background: var(--color-ink); color: var(--color-ivory); }
-@utility btn-plain { @apply btn-base; --fill: var(--color-ink); --fill-text: var(--color-ivory); box-shadow: inset 0 0 0 1.5px currentColor; }
-@utility btn-gold { @apply btn-base; --fill: var(--color-ivory); --fill-text: var(--color-ink); background: var(--color-gold); color: var(--color-ink); }
-@utility btn-light { @apply btn-base; --fill: var(--color-ivory); --fill-text: var(--color-ink); box-shadow: inset 0 0 0 1.5px currentColor; }
+@utility btn {
+  @apply btn-base; --glow: 255 160 90; --glow-max: 0.3; --shine: 255 214 170; --rim: 168 71 29; background-color: var(--color-rust); color: var(--color-ivory);
+  @media (hover: hover) { &:hover:not(:disabled) { background-color: var(--color-rust-deep); } }
+}
+@utility btn-plain {
+  @apply btn-base; --glow: 168 71 29; --glow-max: 0.18; --rim: 168 71 29; --shine: 168 71 29; box-shadow: inset 0 0 0 1.5px currentColor; color: var(--color-rust);
+  @media (hover: hover) { &:hover:not(:disabled) { color: var(--color-rust-deep); } }
+}
+@utility btn-light { @apply btn-base; --glow: 255 255 255; --glow-max: 0.25; --rim: 255 255 255; --shine: 255 255 255; background-color: rgb(255 255 255 / 0.08); box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / 0.5); }
 
 /* Tall enough to tap, without changing how the text looks. */
 @utility tap { display: inline-flex; align-items: center; min-height: 2.75rem; &:hover { text-decoration: underline; text-underline-offset: 0.3em; } }

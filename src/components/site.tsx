@@ -26,7 +26,7 @@ function Bar({ home }: { home?: boolean }) {
         <Logo />
         <div className="flex items-center justify-end gap-8 self-stretch font-semibold">
           <PageLink href="/account" className={`tap whitespace-nowrap max-lg:hidden ${home ? "lg:mr-10" : ""}`}>My bookings</PageLink>
-          {!home && <PageLink href="/rooms" className="flex items-center self-stretch bg-ink px-5 text-ivory transition-colors hover:bg-gold hover:text-ink lg:px-9">Book<span className="sr-only sm:not-sr-only">&nbsp;a room</span></PageLink>}
+          {!home && <PageLink href="/rooms" className="btn gap-0 self-stretch rounded-none px-5 after:hidden lg:px-9">Book<span className="sr-only sm:not-sr-only">&nbsp;a room</span></PageLink>}
         </div>
       </div>
     </>

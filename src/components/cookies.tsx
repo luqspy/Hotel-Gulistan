@@ -57,8 +57,8 @@ function Panel({ consent, asked }: { consent: Consent; asked: boolean }) {
           )}
         </div>
         <div className="grid gap-3 max-sm:grid-cols-2 max-sm:*:px-2 sm:flex">
-          <button type="button" className="btn-gold" onClick={() => allow("map")}>Accept all</button>
-          <button type="button" className="btn-gold" onClick={() => allow("none")}>Reject non-essential</button>
+          <button type="button" className="btn" onClick={() => allow("map")}>Accept all</button>
+          <button type="button" className="btn" onClick={() => allow("none")}>Reject non-essential</button>
           {custom ? <button type="button" className="btn-light max-sm:col-span-2" onClick={() => allow(map ? "map" : "none")}>Save my choice</button>
             : <button type="button" className="btn-light max-sm:hidden" onClick={() => setCustom(true)}>Customise</button>}
         </div>
