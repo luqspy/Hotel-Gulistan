@@ -1,0 +1,74 @@
+@import "tailwindcss";
+
+/* Colours are taken from the building: indigo sign, butter walls, blue window trim, crimson posts. */
+@theme {
+  --color-*: initial;
+  --color-white: #ffffff;
+  --color-ink: #1f1b5c;
+  --color-muted: #55527d;
+  --color-butter: #ffe08a;
+  --color-trim: #2b86b8;
+  --color-sky: #eaf4fa;
+  --color-line: #cfdfe9;
+  --color-crimson: #b01e30;
+  --color-crimson-dark: #8c1424;
+  --color-leaf: #1d6b43;
+  --font-sans: var(--font-body), system-ui, sans-serif;
+  --font-display: var(--font-heading), system-ui, sans-serif;
+}
+
+@layer base {
+  html { scroll-behavior: smooth; scroll-padding-top: 5.5rem; }
+  body { @apply bg-white font-sans text-ink antialiased; font-size: 1.0625rem; line-height: 1.6; }
+  h1, h2, h3 { @apply font-display; font-weight: 700; line-height: 1.08; letter-spacing: -0.02em; text-wrap: balance; }
+  p { text-wrap: pretty; }
+  :focus-visible { outline: 3px solid var(--color-trim); outline-offset: 3px; }
+  button, summary { cursor: pointer; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+}
+
+@utility shell { width: min(74rem, 100% - 2.5rem); margin-inline: auto; }
+
+/* The hotel's windows: a shallow arch inside a painted blue frame. */
+@utility arch {
+  overflow: hidden;
+  border-radius: 50% 50% 0.5rem 0.5rem / 24% 24% 0.5rem 0.5rem;
+  border: 0.6rem solid var(--color-trim);
+}
+
+@utility btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
+  min-height: 3rem; padding: 0.6rem 1.4rem; border-radius: 0.2rem;
+  background: var(--color-crimson); color: var(--color-white); font-weight: 600; text-align: center;
+  transition: background-color 150ms;
+  &:hover { background: var(--color-crimson-dark); }
+  &:disabled { opacity: 0.6; cursor: wait; }
+}
+
+@utility btn-plain {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
+  min-height: 3rem; padding: 0.6rem 1.4rem; border-radius: 0.2rem;
+  border: 2px solid currentColor; font-weight: 600;
+  &:hover { background: rgb(43 134 184 / 0.12); }
+}
+
+/* On the indigo ground, where crimson is too dark to stand out. */
+@utility btn-butter {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 3rem; padding: 0.6rem 1.4rem; border-radius: 0.2rem;
+  background: var(--color-butter); color: var(--color-ink); font-weight: 600;
+  &:hover { background: var(--color-white); }
+}
+
+/* Tall enough to tap, without changing how the text looks. */
+@utility tap { display: inline-flex; align-items: center; min-height: 2.75rem; &:hover { text-decoration: underline; } }
+
+@utility field {
+  width: 100%; min-height: 3rem; padding: 0.6rem 0.8rem; border-radius: 0.2rem;
+  border: 1.5px solid #66758f; background: var(--color-white); color: var(--color-ink);
+}
+
+@utility link { text-decoration: underline; text-underline-offset: 0.2em; font-weight: 600; &:hover { color: var(--color-crimson); } }
+
+/* Two date fields share a row on phones, so give the date room to show in full. */
+@media (max-width: 480px) { input[type="date"] { padding-inline: 0.45rem; font-size: 0.95rem; } }

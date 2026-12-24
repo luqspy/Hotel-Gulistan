@@ -1,0 +1,53 @@
+import { z } from "zod";
+import { getDb } from "@/db";
+import { attachOrder, BookingError, createBooking, releaseHold } from "@/lib/bookings";
+import { stayProblem } from "@/lib/dates";
+import { createOrder, paymentMode } from "@/lib/payments";
+import { allow } from "@/lib/rate-limit";
+
+const Input = z.object({
+  roomTypeId: z.string().max(60),
+  checkIn: z.string(),
+  checkOut: z.string(),
+  rooms: z.number().int().min(1).max(10),
+  guests: z.number().int().min(1).max(30),
+  guestName: z.string().trim().min(2, "Enter your full name.").max(100),
+  email: z.email("Enter a valid email address.").max(200),
+  phone: z
+    .string()
+    .trim()
+    .max(25)
+    .regex(/^\+?[\d\s()-]+$/, "Enter a valid phone number.")
+    .refine((v) => /^\d{8,15}$/.test(v.replace(/\D/g, "")), "Enter a valid phone number."),
+  notes: z.string().trim().max(500).optional(),
+});
+
+const fail = (error: string, status: number) => Response.json({ error }, { status });
+
+export async function POST(request: Request) {
+  const mode = paymentMode();
+  if (mode === "off") return fail("Online payment isn't available right now. Please call reception to book.", 503);
+
+  const parsed = Input.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return fail(parsed.error.issues[0].message, 400);
+  const problem = stayProblem(parsed.data.checkIn, parsed.data.checkOut);
+  if (problem) return fail(problem, 400);
+
+  const db = await getDb();
+  if (!(await allow(db, "book", 8, 60))) return fail("Too many attempts. Please wait a while or call reception.", 429);
+
+  try {
+    const booking = await createBooking(db, parsed.data, "web");
+    try {
+      await attachOrder(db, booking.id, await createOrder(booking.totalPaise, booking.reference), mode);
+    } catch (error) {
+      console.error("Could not start payment", error);
+      await releaseHold(db, booking.token);
+      return fail("We couldn't start the payment. You haven't been charged. Please try again.", 502);
+    }
+    return Response.json({ token: booking.token }, { status: 201 });
+  } catch (error) {
+    if (error instanceof BookingError) return fail(error.message, 409);
+    throw error;
+  }
+}
