@@ -43,6 +43,13 @@
       "when": 1798156460005,
       "tag": "0005_part_refunds",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798159337393,
+      "tag": "0006_lock_tables",
+      "breakpoints": true
     }
   ]
 }

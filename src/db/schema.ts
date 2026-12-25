@@ -3,6 +3,9 @@ import { boolean, check, date, index, integer, pgTable, text, timestamp, unique,
 
 const at = (name: string) => timestamp(name, { withTimezone: true });
 
+// enableRLS() with no rules shuts out everyone but the database owner, which is how this site connects.
+// Hosts such as Supabase can also offer tables over the web, and guests' details must never be readable there.
+
 /** One row for each real room in the hotel. */
 export const rooms = pgTable(
   "rooms",
@@ -21,14 +24,14 @@ export const rooms = pgTable(
     sort: integer().notNull().default(0),
   },
   (t) => [check("rooms_price", sql`${t.pricePaise} > 0`), check("rooms_guests", sql`${t.maxGuests} > 0`)],
-);
+).enableRLS();
 
 export const customers = pgTable("customers", {
   id: uuid().primaryKey().defaultRandom(),
   /** Always lower case. */
   email: text().notNull().unique(),
   createdAt: at("created_at").notNull().defaultNow(),
-});
+}).enableRLS();
 
 export const coupons = pgTable(
   "coupons",
@@ -49,7 +52,7 @@ export const coupons = pgTable(
     createdAt: at("created_at").notNull().defaultNow(),
   },
   (t) => [check("coupons_value", sql`${t.value} > 0 and (${t.kind} <> 'percent' or ${t.value} <= 100)`)],
-);
+).enableRLS();
 
 /**
  * The migration `no_overlap` adds a rule Drizzle can't describe: Postgres itself refuses a
@@ -92,7 +95,7 @@ export const bookings = pgTable(
     check("bookings_dates", sql`${t.checkOut} > ${t.checkIn}`),
     check("bookings_total", sql`${t.discountPaise} >= 0 and ${t.totalPaise} >= 0 and ${t.totalPaise} = ${t.subtotalPaise} - ${t.discountPaise}`),
   ],
-);
+).enableRLS();
 
 /** Every payment order we open, whether or not it is ever paid. */
 export const payments = pgTable(
@@ -122,7 +125,7 @@ export const payments = pgTable(
     refundedAt: at("refunded_at"),
   },
   (t) => [index("payments_booking").on(t.bookingId), check("payments_amount", sql`${t.amountPaise} >= 100`), check("payments_refund", sql`${t.refundPaise} between 100 and ${t.amountPaise}`), check("payments_order", sql`${t.method} <> 'razorpay' or ${t.orderId} is not null`)],
-);
+).enableRLS();
 
 /** One row for each address asking to sign in. Asking again replaces the code. */
 export const loginCodes = pgTable("login_codes", {
@@ -130,7 +133,7 @@ export const loginCodes = pgTable("login_codes", {
   codeHash: text("code_hash").notNull(),
   attempts: integer().notNull().default(0),
   expiresAt: at("expires_at").notNull(),
-});
+}).enableRLS();
 
 /** Signed-in guests. With a bookingId, the session opens that one booking only. */
 export const customerSessions = pgTable("customer_sessions", {
@@ -139,7 +142,7 @@ export const customerSessions = pgTable("customer_sessions", {
   customerId: uuid("customer_id").notNull().references(() => customers.id),
   bookingId: uuid("booking_id").references(() => bookings.id),
   expiresAt: at("expires_at").notNull(),
-});
+}).enableRLS();
 
 /** Emails are saved in the same transaction as the booking change, then sent. */
 export const emails = pgTable(
@@ -158,7 +161,7 @@ export const emails = pgTable(
     sentAt: at("sent_at"),
   },
   (t) => [unique("emails_once").on(t.bookingId, t.kind)],
-);
+).enableRLS();
 
 /** People who can sign in at /staff. What each role may do is in src/lib/staff.ts. */
 export const staff = pgTable("staff", {
@@ -170,14 +173,14 @@ export const staff = pgTable("staff", {
   role: text({ enum: ["reception", "manager", "owner"] }).notNull(),
   active: boolean().notNull().default(true),
   createdAt: at("created_at").notNull().defaultNow(),
-});
+}).enableRLS();
 
 export const staffSessions = pgTable("staff_sessions", {
   /** A hash, so a copy of this table can't be used to sign in. */
   tokenHash: text("token_hash").primaryKey(),
   staffId: uuid("staff_id").notNull().references(() => staff.id),
   expiresAt: at("expires_at").notNull(),
-});
+}).enableRLS();
 
 /** Who changed what. The site only ever adds to this. */
 export const auditLog = pgTable(
@@ -193,13 +196,13 @@ export const auditLog = pgTable(
     bookingId: uuid("booking_id").references(() => bookings.id),
   },
   (t) => [index("audit_log_at").on(t.at), index("audit_log_booking").on(t.bookingId)],
-);
+).enableRLS();
 
 export const rateLimits = pgTable("rate_limits", {
   key: text().primaryKey(),
   count: integer().notNull(),
   resetsAt: at("resets_at").notNull(),
-});
+}).enableRLS();
 
 export type Room = typeof rooms.$inferSelect;
 export type Coupon = typeof coupons.$inferSelect;

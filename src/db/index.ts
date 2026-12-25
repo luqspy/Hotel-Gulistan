@@ -9,9 +9,8 @@ async function connect(): Promise<Db> {
   const url = process.env.DATABASE_URL;
   if (url) {
     const { drizzle } = await import("drizzle-orm/postgres-js");
-    const { default: postgres } = await import("postgres");
-    // prepare: false keeps this working behind connection poolers.
-    return drizzle(postgres(url, { prepare: false, max: 5 }), { schema }) as unknown as Db;
+    const { openPostgres } = await import("./client");
+    return drizzle(openPostgres(url, 5), { schema }) as unknown as Db;
   }
   if (!localMode()) throw new Error("DATABASE_URL is not set");
   const { mkdirSync } = await import("node:fs");
