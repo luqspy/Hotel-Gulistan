@@ -3,13 +3,14 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { RobotCheck } from "@/components/robot-check";
 import { StaySummary } from "@/components/stay-summary";
 import { rupees } from "@/lib/format";
 import { HOLD_MINUTES, hotel } from "@/lib/hotel";
 import { ADVANCE_PERCENT, dueNow, type Plan, type Price } from "@/lib/pricing";
 import type { Stay } from "@/lib/stay-params";
 
-type Props = { room: { id: string; title: string }; stay: Stay; startPlan: Plan; startPrice: Price; payable: boolean };
+type Props = { room: { id: string; title: string }; stay: Stay; startPlan: Plan; startPrice: Price; payable: boolean; siteKey?: string };
 
 const OFFLINE = "We couldn't reach the hotel's server. Check your connection and try again.";
 
@@ -23,7 +24,7 @@ async function send(url: string, body: object) {
   }
 }
 
-export function Checkout({ room, stay, startPlan, startPrice, payable }: Props) {
+export function Checkout({ room, stay, startPlan, startPrice, payable, siteKey }: Props) {
   const router = useRouter();
   const [plan, setPlan] = useState(startPlan);
   const [price, setPrice] = useState(startPrice);
@@ -32,6 +33,8 @@ export function Checkout({ room, stay, startPlan, startPrice, payable }: Props) 
   const [couponNote, setCouponNote] = useState("");
   const [busy, setBusy] = useState<"" | "coupon" | "booking">("");
   const [error, setError] = useState("");
+  const [answer, setAnswer] = useState("");
+  const [round, setRound] = useState(0);
 
   const now = dueNow(price.totalPaise, plan);
   const later = price.totalPaise - now;
@@ -56,12 +59,16 @@ export function Checkout({ room, stay, startPlan, startPrice, payable }: Props) 
     event.preventDefault();
     const form = Object.fromEntries(new FormData(event.currentTarget));
     if (code.trim() && !applied) return setError("Apply your coupon code or clear it before you continue.");
+    if (siteKey && !answer) return setError("Wait for the security check to finish, then press the button again.");
     setBusy("booking");
     setError("");
-    const { result, error } = await send("/api/bookings", { ...form, ...stay, roomId: room.id, plan, couponCode: applied || undefined, expectedPaise: price.totalPaise });
+    const { result, error } = await send("/api/bookings", { ...form, ...stay, roomId: room.id, plan, couponCode: applied || undefined, robotAnswer: answer || undefined, expectedPaise: price.totalPaise });
     if (result) return router.push(`/booking/${result.token}`);
     setError(error!);
     setBusy("");
+    // Each answer works once, so the next try needs a new check.
+    setAnswer("");
+    setRound(round + 1);
   }
 
   const plans: [Plan, string, string][] = [
@@ -111,6 +118,7 @@ export function Checkout({ room, stay, startPlan, startPrice, payable }: Props) 
           <Link className="link" href="/policies/cancellation">cancellation policy</Link>. The{" "}
           <Link className="link" href="/policies/privacy">privacy policy</Link> says how we use your details. We hold the room for {HOLD_MINUTES} minutes while you pay.
         </p>
+        {payable && siteKey && <RobotCheck key={round} siteKey={siteKey} onAnswer={setAnswer} />}
         {error && <p role="alert" className="mt-4 font-semibold text-danger">{error}</p>}
         {payable ? <button className="btn mt-5 w-full" disabled={busy !== ""}>{busy === "booking" ? "Holding your room…" : "Continue to payment"}</button>
           : <p className="mt-5 font-semibold">Online payment isn&apos;t available right now. Please call <a className="link" href={hotel.phones[0].href}>{hotel.phones[0].label}</a> to book.</p>}

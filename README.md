@@ -59,7 +59,10 @@ Checks: `npm test`, `npm run lint`, `npm run typecheck`, `npm run build`.
    the rooms listed in `scripts/rooms.ts`, then check their numbers, guests and prices under Rooms and prices.
 6. **Map.** Create a Google Maps key, limit it to your domain and the Maps JavaScript API, and set
    `NEXT_PUBLIC_GOOGLE_MAPS_KEY` before building. Without it the home page shows directions only.
-7. **Policies.** Read `src/lib/policies.ts` and correct anything that isn't your policy. Fill in `business` in `src/lib/hotel.ts`:
+7. **Security check.** In Cloudflare's dashboard, create a free Turnstile widget of the "Managed" kind for your domain and
+   leave pre-clearance off. Set `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` before building. The booking page then
+   checks that a person is booking. Without the keys there is no check, and programs can block rooms by holding them unpaid.
+8. **Policies.** Read `src/lib/policies.ts` and correct anything that isn't your policy. Fill in `business` in `src/lib/hotel.ts`:
    the legal name, an email address and the grievance officer that India's e-commerce rules ask for.
    Have someone who knows Indian law check the pages.
 
@@ -76,10 +79,11 @@ Checks: `npm test`, `npm run lint`, `npm run typecheck`, `npm run build`.
 - [ ] Sample rooms and test bookings are not in the live database, and the prices are right.
 - [ ] The policy pages and `business` in `src/lib/hotel.ts` are complete and have been checked.
 - [ ] The site works on a real iPhone and a real Android phone.
+- [ ] The security check shows on the booking page and a booking goes through with it. Its keys are not the test keys, which let everything through.
 - [ ] Two people have owner accounts.
 - [ ] Live Razorpay keys and the live webhook secret have replaced the test ones, and one small real payment and refund worked.
 
-`next.config.ts` lists the only other sites that pages may load from: Razorpay, and Google when there is a map key.
+`next.config.ts` lists the only other sites that pages may load from: Razorpay, Cloudflare for the security check, and Google when there is a map key.
 Anything added later, such as visitor statistics, must be added there too.
 
 ## How booking works
@@ -89,6 +93,8 @@ Anything added later, such as visitor statistics, must be added there too.
 - Starting a payment holds the room for 15 minutes. The price is always worked out on the server.
 - Book now takes the full total. Reserve now takes 30% of the total after any coupon; the guest pays the rest
   from their booking page.
+- With Cloudflare keys, the server holds a room only after Cloudflare confirms the check on the booking page. If Cloudflare
+  can't be reached, the booking goes ahead and only the limits on repeated tries apply.
 - A coupon use counts while a booking is held or confirmed, and is given back if it expires or is cancelled. The limit for
   each guest goes by email and phone, which a guest can change, so give a valuable coupon a total limit too.
 - Every order is a row in `payments`, so advances, balances and refunds are tracked one by one.

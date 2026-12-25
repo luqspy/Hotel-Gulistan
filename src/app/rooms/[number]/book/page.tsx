@@ -5,6 +5,7 @@ import { Page } from "@/components/site";
 import { getDb } from "@/db";
 import { findRoom, isFree } from "@/lib/bookings";
 import { paymentsReady } from "@/lib/payments";
+import { robotCheckOn } from "@/lib/robot-check";
 import { priceStay } from "@/lib/pricing";
 import { readStay, stayQuery } from "@/lib/stay-params";
 import { Checkout } from "./checkout";
@@ -27,7 +28,7 @@ export default async function CheckoutPage({ params, searchParams }: PageProps<"
         <h1 className="mt-5 text-4xl md:text-5xl">Your details</h1>
         <Checkout
           room={{ id: room.id, title: `Room ${room.number}, ${room.name}` }} stay={stay}
-          startPlan={query.plan === "advance" ? "advance" : "full"} payable={paymentsReady()} startPrice={priceStay(room.pricePaise, stay)}
+          startPlan={query.plan === "advance" ? "advance" : "full"} payable={paymentsReady()} siteKey={robotCheckOn() ? process.env.TURNSTILE_SITE_KEY : undefined} startPrice={priceStay(room.pricePaise, stay)}
         />
       </div>
     </Page>

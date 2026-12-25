@@ -3,6 +3,7 @@ import { rupees } from "./format";
 import { business, EXTRA_BEDDING_PAISE, HOLD_MINUTES, hotel, MAX_DAYS_AHEAD, MAX_NIGHTS } from "./hotel";
 import { ADVANCE_PERCENT } from "./pricing";
 import { refundRule } from "./refunds";
+import { robotCheckOn } from "./robot-check";
 
 /** A paragraph, or a list. */
 export type Part = string | string[];
@@ -33,7 +34,7 @@ export const policies: Record<string, Policy> = {
         "To stop misuse, we count sign-in, booking and coupon attempts by internet address, and sign-in attempts by email address too. We clear these counts once their time limit, a day at most, has passed and someone next uses those parts of the site."],
       ["Why we use it", "To take and manage your booking, take payment, give refunds, send your confirmation and receipts, contact you about your stay, keep accounts, and protect the site from misuse. We don't sell your details or use them for advertising."],
       ["Who else handles it",
-        ["Razorpay takes online payments. Card and bank details go straight to Razorpay and never reach us.", "Resend delivers our emails.", "The companies that host our website and database store information for us.", ...(mapOn ? ["Google shows the map on our home page, only if you allow it."] : [])],
+        ["Razorpay takes online payments. Card and bank details go straight to Razorpay and never reach us.", "Resend delivers our emails.", "The companies that host our website and database store information for us.", ...(robotCheckOn() ? ["Cloudflare checks on our booking page that you are a person and not a program. It receives your internet address and technical details about your browser, not what you type in the form."] : []), ...(mapOn ? ["Google shows the map on our home page, only if you allow it."] : [])],
         "Some of these companies may handle information outside India. We may also have to share information when the law requires it."],
       ["How long we keep it", "We keep booking and payment records permanently, for our accounts and our legal duties. They are never deleted automatically, so ask us if you want yours removed. We may have to keep some records by law, and will tell you if so."],
       ["How we protect it", "Staff sign in with their own accounts and see what their job needs. Passwords and sign-in codes are stored only in scrambled form. No website can promise perfect security."],
@@ -92,6 +93,7 @@ export const policies: Record<string, Policy> = {
         ? "Our home page can show a Google map. It loads only if you allow it. Google then receives your internet address and may set its own cookies. If you say no, the address and directions link still work."
         : "We don't show a Google map at the moment. If we add one, it will load only if you allow it, because Google would receive your internet address and might set its own cookies."],
       ["Payments", "When you choose to pay, Razorpay's payment window opens and may set its own cookies. It is needed to take your payment, and loads only then."],
+      ...(robotCheckOn() ? [["Security check", "Our booking page loads a check from Cloudflare that tells people from programs. We use it without Cloudflare's optional cookie. The site needs it to stop programs from blocking rooms, so it is always on there."] as [string, string]] : []),
       ["Advertising and tracking", "We don't use any advertising, analytics or tracking cookies."],
       ["Changing your mind", "Choose Cookie settings at the bottom of any page. Turning the map off stops it loading. We can't remove cookies Google has already set, but you can delete them in your browser's settings."],
     ],

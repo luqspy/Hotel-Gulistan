@@ -38,6 +38,10 @@ beforeAll(async () => {
     const url = String(input);
     const body = init?.body ? JSON.parse(String(init.body)) : {};
     if (url.includes("resend.com")) { sent.push(body); return Response.json({ id: "email" }); }
+    if (url.endsWith("/siteverify")) {
+      if (body.response === "outage") throw new TypeError("fetch failed");
+      return Response.json(body.secret === "robot-secret" && body.response === "person" ? { success: true } : { success: false, "error-codes": ["invalid-input-response"] });
+    }
     if (url.endsWith("/orders")) { const id = `order_${orders.size + 1}`; orders.set(id, body.amount); return Response.json({ id }); }
     const order = /\/payments\/pay_(order_\d+)$/.exec(url)![1];
     return Response.json({ id: `pay_${order}`, order_id: order, amount: orders.get(order), currency: "INR", status: "captured" });
@@ -108,6 +112,24 @@ test("reserve, pay the advance, get PDFs, pay the balance; nobody else can look"
   expect((await payBalance(post({}), at(token))).status).toBe(409);
   expect((await get(token, "receipt-2.pdf")).status).toBe(200);
   expect(sent.filter((m) => m.to === "asha@example.com" && m.subject.startsWith("Your stay is fully paid"))).toHaveLength(1);
+});
+
+test("a program can't hold a room, and a fault at Cloudflare doesn't stop guests", async () => {
+  as(new Map());
+  vi.stubEnv("TURNSTILE_SITE_KEY", "robot-site");
+  vi.stubEnv("TURNSTILE_SECRET_KEY", "robot-secret");
+  const [room] = await db.select().from(rooms).limit(1);
+  const before = orders.size;
+  const attempt = (days: number, robotAnswer?: string) => book(post({
+    roomId: room.id, checkIn: addDays(today(), days), checkOut: addDays(today(), days + 1), guests: 1, guestName: "Asha Bhat", email: "asha@example.com",
+    phone: "9999999999", plan: "advance", expectedPaise: room.pricePaise, robotAnswer,
+  }));
+  for (const answer of [undefined, "made up", "x".repeat(3000)]) expect((await attempt(50, answer)).status).toBe(403);
+  expect(orders.size).toBe(before);
+  expect((await attempt(50, "person")).status).toBe(201); // the refused tries held nothing
+  expect((await attempt(52, "outage")).status).toBe(201);
+  vi.stubEnv("TURNSTILE_SITE_KEY", "");
+  vi.stubEnv("TURNSTILE_SECRET_KEY", "");
 });
 
 test("with no keys, no booking is made", async () => {
