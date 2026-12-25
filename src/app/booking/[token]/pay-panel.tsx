@@ -8,7 +8,7 @@ import { hotel } from "@/lib/hotel";
 type Proof = { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string };
 type RazorpayOptions = Record<string, unknown> & { handler: (proof: Proof) => void };
 declare global {
-  interface Window { Razorpay?: new (options: RazorpayOptions) => { open(): void } }
+  interface Window { Razorpay?: new (options: RazorpayOptions) => { open(): void; on(event: "payment.failed", then: (result: { error?: { description?: string } }) => void): void } }
 }
 
 type Props = {
@@ -74,13 +74,17 @@ export function PayPanel(props: Props) {
     }
     try {
       await loadRazorpay();
-      new window.Razorpay!({
+      let reason = "";
+      const checkout = new window.Razorpay!({
         key: props.razorpayKey, order_id: due.orderId, amount: due.amountPaise, currency: "INR",
         name: hotel.name, description: props.description, prefill: props.prefill,
         theme: { color: "#23211e" }, ...(props.secondsLeft === undefined ? {} : { timeout: props.secondsLeft }),
         handler: verify,
-        modal: { ondismiss: () => { setState("ready"); setMessage(dismissed); } },
-      }).open();
+        modal: { ondismiss: () => { setState("ready"); setMessage(reason ? `Your last try didn't go through: ${reason} You can try again.` : dismissed); } },
+      });
+      // Razorpay's window shows this too and lets the guest try again there. Kept for when they close it.
+      checkout.on("payment.failed", ({ error }) => { reason = error?.description ?? "The bank refused it."; });
+      checkout.open();
     } catch {
       setState("ready");
       setMessage("The payment window didn't load. Check your connection or ad blocker and try again.");
