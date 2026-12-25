@@ -13,6 +13,7 @@ export function openPostgres(url: string, max: number) {
   const strict = address.searchParams.get("sslmode") === "verify-full";
   // Set here whatever the address says, so sslmode=disable can't switch encryption off.
   const ssl = ca ? { ca, rejectUnauthorized: true } : strict ? ("verify-full" as const) : ("require" as const);
-  // prepare: false keeps this working behind connection poolers.
-  return postgres(url, { prepare: false, max, ...(here ? {} : { ssl }) });
+  // Both are needed behind a connection pooler such as Supabase's: no prepared statements, and one query at a time on each
+  // connection. When several are sent without waiting, the pooler never answers some of them and the page hangs.
+  return postgres(url, { prepare: false, max_pipeline: 1, max, ...(here ? {} : { ssl }) });
 }

@@ -16,6 +16,11 @@ test("only the site's own database account can read the tables", async () => {
   await expect(db.execute(sql`insert into customers (email) values ('x@example.com')`)).rejects.toThrow();
 });
 
+// Supabase's pooler leaves some queries unanswered when several share a connection, and the page never loads.
+test("each database connection carries one query at a time", () => {
+  expect(openPostgres("postgresql://u:p@db.example.com:6543/postgres", 5).options).toMatchObject({ max_pipeline: 1, prepare: false });
+});
+
 test("a wrong database address is refused without showing it, and a real one is encrypted", async () => {
   expect(() => openPostgres("https://secret.example.com", 1)).toThrow(/must be a Postgres connection string/);
   expect(() => openPostgres("https://secret.example.com", 1)).not.toThrow(/secret/);
