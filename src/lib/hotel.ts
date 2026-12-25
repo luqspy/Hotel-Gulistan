@@ -24,7 +24,7 @@ type Business = { legalName?: string; email?: string; gstin?: string; grievanceO
  */
 export const business: Business = {
   legalName: "Hotel Gulistan",
-  email: "info@hotelgulistan.com",
+  email: "affikifi@gmail.com",
   gstin: "available on request",
   // No separate number was given, so complaints go to the reception line.
   grievanceOfficer: { name: "Tasaduq Hussain Suhaff", title: "Owner", phone: hotel.phones[0].label, email: "affikifi@gmail.com" },
