@@ -28,7 +28,7 @@ function guestMessage(d: Details, kind: Kind, payment?: Payment): Message {
       return {
         subject: balance ? `Your room is reserved: ${b.reference}` : `Your stay is booked: ${b.reference}`,
         heading: balance ? "Your room is reserved" : "Your stay is booked",
-        intro: `Thank you, ${b.guestName}. We have your ${balance ? `advance of ${amount}` : "payment"} and the room is yours. ${balance ? `You can pay the remaining ${rupees(balance)} online from your booking page, or in cash on the day you arrive. ` : ""}Your confirmation and receipt are attached. Please arrive before ${hotel.latestArrival}.`,
+        intro: `Thank you, ${b.guestName}. We have your ${balance ? `advance of ${amount}` : "payment"} and the room is yours. ${balance ? `You can pay the remaining ${rupees(balance)} online from your booking page, or in cash on the day you arrive. ` : ""}Your confirmation and receipt are attached. Please arrive before ${hotel.latestArrival} and check out by ${hotel.checkOutBy}.`,
       };
     case "balance":
       return { subject: `Your stay is fully paid: ${b.reference}`, heading: "Your stay is fully paid", intro: `Thank you, ${b.guestName}. We have your ${amount}, and there is nothing left to pay for the room. Your updated confirmation and receipt are attached.` };

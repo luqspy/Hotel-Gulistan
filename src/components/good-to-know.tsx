@@ -4,7 +4,7 @@ import { EXTRA_BEDDING_PAISE, hotel } from "@/lib/hotel";
 import { ADVANCE_PERCENT } from "@/lib/pricing";
 
 const answers = [
-  ["When should I arrive?", `Before ${hotel.latestArrival}. If you're running late, call reception.`],
+  ["When do I arrive and leave?", `Check in before ${hotel.latestArrival} and check out by ${hotel.checkOutBy}. If you're running late, call reception.`],
   ["More than two people?", `Every room sleeps two. For more, ask reception before you book and we'll provide extra bedding, at ${rupees(EXTRA_BEDDING_PAISE)} a night for each one.`],
   ["Is breakfast included?", "Ask reception before you book."],
   ["Is there hot water?", "The bathrooms have their own water heaters."],

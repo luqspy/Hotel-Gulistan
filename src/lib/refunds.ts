@@ -4,8 +4,8 @@ import type { Payment } from "@/db/schema";
 export const REFUND_SHARES = [100, 50, 30] as const;
 export type RefundShare = (typeof REFUND_SHARES)[number];
 
-/** Check-in is counted from the latest arrival time, 11 PM in Srinagar, because no earlier time is promised anywhere. */
-const CHECK_IN_AT = "T23:00:00+05:30";
+/** Check-in closes at midnight in Srinagar, at the end of the check-in day. Keep in step with hotel.latestArrival. */
+const CHECK_IN_AT = "T24:00:00+05:30";
 
 /** 48 hours or more before check-in: everything. 24 to 48 hours: half. Later than that: 30%. */
 export function refundShare(checkIn: string, cancelledAt: Date): RefundShare {

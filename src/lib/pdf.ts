@@ -90,7 +90,7 @@ export async function confirmationPdf(d: BookingDetails) {
         ],
       },
     ],
-    [`Please arrive before ${hotel.latestArrival}. To change or cancel, call reception and quote ${b.reference}.`],
+    [`Please arrive before ${hotel.latestArrival} and check out by ${hotel.checkOutBy}. To change or cancel, call reception and quote ${b.reference}.`],
   );
 }
 

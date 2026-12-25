@@ -12,7 +12,8 @@ export const hotel = {
   maps: "https://maps.app.goo.gl/f7GTjCe7iBPqEWm98",
   directions: "https://www.google.com/maps/dir/?api=1&destination=34.0806046%2C74.8345451",
   position: { lat: 34.0806046, lng: 74.8345451 },
-  latestArrival: "11 PM",
+  latestArrival: "midnight",
+  checkOutBy: "12 noon",
   timeZone: "Asia/Kolkata",
 } as const;
 

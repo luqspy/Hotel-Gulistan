@@ -141,12 +141,12 @@ test("cancelling frees the room and refunds every payment once", async () => {
   expect(await free(stay.checkIn, stay.checkOut)).toBe(true);
 });
 
-test("the refund rule changes at exactly 48 and 24 hours before 11 PM in Srinagar", () => {
+test("the refund rule changes at exactly 48 and 24 hours before check-in closes at midnight in Srinagar", () => {
   const at = (iso: string) => refundShare("2027-03-10", new Date(iso));
-  expect(at("2027-03-08T23:00:00+05:30")).toBe(100);
-  expect(at("2027-03-08T23:00:01+05:30")).toBe(50);
-  expect(at("2027-03-09T23:00:00+05:30")).toBe(50);
-  expect(at("2027-03-09T23:00:01+05:30")).toBe(30);
+  expect(at("2027-03-09T00:00:00+05:30")).toBe(100);
+  expect(at("2027-03-09T00:00:01+05:30")).toBe(50);
+  expect(at("2027-03-10T00:00:00+05:30")).toBe(50);
+  expect(at("2027-03-10T00:00:01+05:30")).toBe(30);
   expect(at("2027-03-12T10:00:00+05:30")).toBe(30);
 });
 

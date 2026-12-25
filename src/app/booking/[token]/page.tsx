@@ -65,7 +65,7 @@ export default async function BookingPage({ params }: PageProps<"/booking/[token
                 </section>
               )}
               {owed.length > 0 && <p className="mt-6 font-semibold">We received an extra payment of {sum(owed)}. Reception will refund it in full.</p>}
-              <p className="mt-6">Please arrive before {hotel.latestArrival}. To change or cancel, call <Phones /> and quote your reference. See the <Link className="link" href="/policies/cancellation">cancellation policy</Link>.</p>
+              <p className="mt-6">Please arrive before {hotel.latestArrival} and check out by {hotel.checkOutBy}. To change or cancel, call <Phones /> and quote your reference. See the <Link className="link" href="/policies/cancellation">cancellation policy</Link>.</p>
               <div className="mt-8"><a className={balancePaise > 0 ? "btn-plain" : "btn"} href={hotel.maps}>Get directions</a></div>
             </>
           )}

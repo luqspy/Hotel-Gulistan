@@ -66,14 +66,14 @@ export const policies: Record<string, Policy> = {
       ["Dates", `Online, you can book up to ${MAX_NIGHTS} nights at a time and up to ${MAX_DAYS_AHEAD} days ahead. For anything longer, call reception.`],
       ["Your room", `You book a particular room by its number. Each room shows how many guests it sleeps. For more guests than that, ask reception before you book, and we provide extra bedding at ${rupees(EXTRA_BEDDING_PAISE)} a night for each one.`],
       ["Coupons", "Use one coupon for each booking. A coupon can have an end date, a lowest price or a limit on how often it is used."],
-      ["Arriving", `Please arrive before ${hotel.latestArrival}. If you will be later, call reception on ${phones}.`],
+      ["Arriving and leaving", `Please arrive before ${hotel.latestArrival} on your check-in day, and check out by ${hotel.checkOutBy} on your check-out day. If you will be later, call reception on ${phones}.`],
     ],
   },
   cancellation: {
     title: "Cancellations and refunds",
     summary: "How to cancel, what you get back, and how refunds reach you.",
     sections: [
-      ["What you get back", [...refundRule, `We count back from ${hotel.latestArrival} on your check-in day, the latest time to arrive.`]],
+      ["What you get back", [...refundRule, `We count back from ${hotel.latestArrival} at the end of your check-in day, when check-in closes.`]],
       ["To cancel or change a booking", `Call reception on ${phones} with your booking reference. Reception will tell you the exact refund before cancelling.`],
       ["How refunds are paid", "Refunds of online payments go back to the card, UPI account or bank you paid with. Your bank decides how soon the money appears. Money paid at the hotel is refunded by reception."],
       ["If we can't give you the room", "If a payment reaches us after the room has gone to someone else, we refund it in full."],
