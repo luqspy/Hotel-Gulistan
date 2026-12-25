@@ -29,7 +29,12 @@ dist-ssr
 next-env.d.ts
 *.tsbuildinfo
 .env
+.env.*
+!.env.example
 .vercel
+
+# Room photos as they came from the camera
+/Room/
 
 # skills:start
 /.claude/skills/design-taste-frontend

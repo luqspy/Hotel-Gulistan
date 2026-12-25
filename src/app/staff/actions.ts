@@ -42,22 +42,24 @@ async function sendRefund(db: Db, person: Staff, id: string, share?: RefundShare
   const payment = await claimRefund(db, id, share);
   const back = refundOf(payment);
   const amount = rupees(back);
+  let result: { ok: boolean; done: boolean };
   try {
     // A refund that failed for certain is sent as a new one. One that got no answer is asked about again.
     const sent = await refundPayment(payment.paymentId!, back < payment.amountPaise ? back : null, `${id}-${payment.refundId ?? "first"}`);
     await finishRefund(db, id, sent);
-    if (sent.failed) {
-      await record(db, person, "Tried to refund online, but it failed", amount, payment.bookingId);
-      return { ok: false, done: false, bookingId: payment.bookingId };
-    }
-    await record(db, person, "Refunded online", `${amount}${sent.done ? "" : ", being processed by Razorpay"}`, payment.bookingId);
-    return { ok: true, done: sent.done, bookingId: payment.bookingId };
+    result = { ok: !sent.failed, done: sent.done };
   } catch (error) {
     console.error("Refund failed", error);
-    await finishRefund(db, id, { id: null, done: false, failed: true });
-    await record(db, person, "Tried to refund online, but it failed", amount, payment.bookingId);
-    return { ok: false, done: false, bookingId: payment.bookingId };
+    if (await finishRefund(db, id, { id: null, done: false, failed: true, claimed: payment.refundId })) result = { ok: false, done: false };
+    else {
+      // The webhook brought Razorpay's answer before this gave up waiting.
+      const [current] = await db.select().from(payments).where(eq(payments.id, id));
+      result = { ok: current.status !== "refund_failed", done: current.status === "refunded" };
+    }
   }
+  // Outside the try: a fault while writing the change record must not make a sent refund look failed.
+  await record(db, person, result.ok ? "Refunded online" : "Tried to refund online, but it failed", `${amount}${result.ok && !result.done ? ", being processed by Razorpay" : ""}`, payment.bookingId);
+  return { ...result, bookingId: payment.bookingId };
 }
 
 export async function cancel(_: FormState, form: FormData): Promise<FormState> {

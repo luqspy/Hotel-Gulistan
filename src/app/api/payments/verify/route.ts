@@ -5,6 +5,7 @@ import { payments } from "@/db/schema";
 import { confirmPayment } from "@/lib/bookings";
 import { deliver } from "@/lib/email";
 import { checkoutSignatureValid, ensureCaptured } from "@/lib/payments";
+import { readJson } from "@/lib/request";
 
 const Input = z.object({
   razorpay_order_id: z.string().max(100),
@@ -14,7 +15,7 @@ const Input = z.object({
 
 /** The browser calls this right after checkout. The webhook covers guests who close the page first. */
 export async function POST(request: Request) {
-  const parsed = Input.safeParse(await request.json().catch(() => null));
+  const parsed = Input.safeParse(await readJson(request));
   if (!parsed.success) return Response.json({ error: "Invalid request" }, { status: 400 });
   const { razorpay_order_id: orderId, razorpay_payment_id: paymentId, razorpay_signature: signature } = parsed.data;
   if (!checkoutSignatureValid(orderId, paymentId, signature)) {

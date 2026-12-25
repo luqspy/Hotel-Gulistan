@@ -1,7 +1,8 @@
 import { randomBytes, randomInt } from "node:crypto";
-import { and, asc, count, desc, eq, gt, inArray, lt, lte, ne, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, inArray, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import type { Db } from "@/db";
 import { bookings, coupons, customers, payments, rooms, type Booking, type Coupon, type Payment, type Room } from "@/db/schema";
+import { today } from "./dates";
 import { queueEmails } from "./email";
 import { HOLD_MINUTES } from "./hotel";
 import { rupees } from "./format";
@@ -47,9 +48,13 @@ async function lockRoom(tx: Tx, id: string) {
   return room;
 }
 
-type Who = { customerId?: string | null; phone?: string | null };
+type Who = { customerId?: string | null; phone?: string | null; holds?: string[] };
 
-/** Why this coupon has no uses left, or null. Unpaid holds count while they last, so a limit can't be overrun. */
+/**
+ * Why this coupon has no uses left, or null. Unpaid holds count towards the total while they last, so it can't be overrun.
+ * Nobody has proved that the email or phone on an unpaid hold is theirs. So one guest's own limit counts paid bookings and
+ * the holds of the same browser (`holds`); confirmPayment checks it again.
+ */
 async function limitProblem(tx: Tx, coupon: Coupon, who: Who, now: Date, ignoreId?: string) {
   const uses = async (mine?: ReturnType<typeof or>) => {
     const [row] = await tx.select({ n: count() }).from(bookings)
@@ -64,7 +69,8 @@ async function limitProblem(tx: Tx, coupon: Coupon, who: Who, now: Date, ignoreI
       eq(bookings.customerId, who.customerId),
       digits ? sql`right(regexp_replace(${bookings.phone}, '[^0-9]', '', 'g'), 10) = ${digits}` : undefined,
     );
-    if ((await uses(mine)) >= coupon.perCustomerLimit) return "You've already used that coupon.";
+    const counted = or(and(mine, eq(bookings.status, "confirmed")), who.holds?.length ? inArray(bookings.id, who.holds) : undefined);
+    if ((await uses(counted)) >= coupon.perCustomerLimit) return "That coupon can't be used for this booking.";
   }
   return null;
 }
@@ -111,8 +117,8 @@ async function claimRoom(tx: Tx, input: NewBooking, now: Date) {
   return room;
 }
 
-/** Holds the room for a short time while the guest pays. */
-export function createWebBooking(db: Db, input: WebBooking, now = new Date()) {
+/** Holds the room for a short time while the guest pays. `holds` are the bookings already made in this browser. */
+export function createWebBooking(db: Db, input: WebBooking, now = new Date(), holds: string[] = []) {
   const { plan, couponCode, expectedPaise, ...details } = input;
   return refusingOverlap(
     db.transaction(async (tx) => {
@@ -128,7 +134,7 @@ export function createWebBooking(db: Db, input: WebBooking, now = new Date()) {
       if (couponCode?.trim()) {
         [coupon] = await tx.select().from(coupons).where(eq(coupons.code, cleanCode(couponCode))).for("update");
         const problem = couponProblem(coupon, priceStay(room.pricePaise, input).subtotalPaise, now)
-          ?? (await limitProblem(tx, coupon, { customerId: customer.id, phone: input.phone }, now));
+          ?? (await limitProblem(tx, coupon, { customerId: customer.id, phone: input.phone, holds }, now));
         if (problem) throw new BookingError(problem);
       }
       const price = priceStay(room.pricePaise, input, coupon);
@@ -245,7 +251,7 @@ export async function releaseHold(db: Db, token: string) {
  * Records a captured payment. Safe to call repeatedly: the browser and the webhook
  * both report the same payment, in either order.
  */
-export async function confirmPayment(db: Db, orderId: string, paymentId: string, now = new Date()): Promise<Payment | null> {
+export async function confirmPayment(db: Db, orderId: string, paymentId: string, at?: Date): Promise<Payment | null> {
   return db.transaction(async (tx) => {
     const [found] = await tx.select({ booking: bookings }).from(payments)
       .innerJoin(bookings, eq(payments.bookingId, bookings.id)).where(eq(payments.orderId, orderId));
@@ -255,12 +261,15 @@ export async function confirmPayment(db: Db, orderId: string, paymentId: string,
     const all = await tx.select().from(payments).where(eq(payments.bookingId, booking.id));
     const payment = all.find((p) => p.orderId === orderId)!;
     if (payment.status !== "created") return payment;
+    const [coupon] = booking.couponId ? await tx.select().from(coupons).where(eq(coupons.id, booking.couponId)).for("update") : [];
+    const now = at ?? new Date(); // Read after waiting for the locks, so a hold that ended meanwhile counts as ended.
 
     let keep = false;
     const inTime = booking.status === "held" && booking.holdExpiresAt! > now;
-    // While this row says held, nobody else can have the room. Late, its coupon may have gone to someone else.
-    if (booking.status === "held") keep = inTime || !(await couponGone(tx, booking, now));
-    else if (booking.status === "expired") keep = (await isFree(tx, room.id, booking, now)) && !(await couponGone(tx, booking, now));
+    const couponLeft = async () => !coupon || !(await limitProblem(tx, coupon, booking, now, booking.id));
+    // While this row says held, nobody else can have the room. Late, the offer itself may have changed.
+    if (booking.status === "held") keep = (inTime || stillOffered(room, booking, coupon, now)) && (await couponLeft());
+    else if (booking.status === "expired") keep = stillOffered(room, booking, coupon, now) && (await isFree(tx, room.id, booking, now)) && (await couponLeft());
     else if (booking.status === "confirmed") keep = paidSoFar(all) + payment.amountPaise <= booking.totalPaise; // Else paid twice.
 
     const [updated] = await tx.update(payments).set({ paymentId, paidAt: now, status: keep ? "paid" : "refund_due", failure: null })
@@ -278,10 +287,11 @@ export async function confirmPayment(db: Db, orderId: string, paymentId: string,
   });
 }
 
-async function couponGone(tx: Tx, booking: Booking, now: Date) {
-  if (!booking.couponId) return false;
-  const [coupon] = await tx.select().from(coupons).where(eq(coupons.id, booking.couponId)).for("update");
-  return Boolean(await limitProblem(tx, coupon, booking, now, booking.id));
+/** Whether a guest could book the same stay online now, at the same price. Otherwise an old unpaid order would keep an old price alive. */
+function stillOffered(room: Room, booking: Booking, coupon: Coupon | undefined, now: Date) {
+  return room.active && booking.guests <= room.maxGuests && booking.checkIn >= today(now)
+    && !(coupon && couponProblem(coupon, booking.subtotalPaise, now))
+    && priceStay(room.pricePaise, booking, coupon).totalPaise === booking.totalPaise;
 }
 
 /** Cancels a confirmed booking. `share` is the percentage of everything paid that becomes owed back; 0 refunds nothing. */
@@ -321,19 +331,23 @@ export async function claimRefund(db: Db, paymentId: string, share: RefundShare 
  * Records what Razorpay said about a refund. done: false means its bank is still working on it;
  * a webhook reports the outcome later, and may even arrive first or correct a timeout.
  * A failed refund keeps its id, if Razorpay gave one, so the next try is sent as a new refund.
+ * `claimed` is for a refund that got no answer: the refund id the payment had when it was claimed. If anything newer is on
+ * file, Razorpay did answer, and calling it failed could send the money twice. Returns null when nothing changed.
  */
-export async function finishRefund(db: Db, paymentId: string, refund: { id: string | null; done: boolean; failed?: boolean }, now = new Date()) {
-  await db.transaction(async (tx) => {
-    const from = refund.failed ? (["refund_pending", "refunded"] as const) : refund.done ? (["refund_pending", "refund_failed"] as const) : (["refund_pending"] as const);
+export async function finishRefund(db: Db, paymentId: string, refund: { id: string | null; done: boolean; failed?: boolean; claimed?: string | null }, now = new Date()) {
+  return db.transaction(async (tx) => {
+    const from = refund.failed ? (refund.id ? (["refund_pending", "refunded"] as const) : (["refund_pending"] as const)) : refund.done ? (["refund_pending", "refund_failed"] as const) : (["refund_pending"] as const);
     const [payment] = await tx.update(payments)
       .set(refund.failed ? { status: "refund_failed", refundedAt: null, ...(refund.id ? { refundId: refund.id } : {}) }
         : refund.done ? { status: "refunded", refundId: refund.id, refundedAt: now } : { refundId: refund.id })
-      .where(and(eq(payments.id, paymentId), inArray(payments.status, [...from]))).returning();
-    if (payment?.status !== "refunded") return;
+      .where(and(eq(payments.id, paymentId), inArray(payments.status, [...from]),
+        refund.claimed === undefined ? undefined : refund.claimed === null ? isNull(payments.refundId) : eq(payments.refundId, refund.claimed))).returning();
+    if (payment?.status !== "refunded") return payment ?? null;
     const [{ booking, room }] = await tx.select({ booking: bookings, room: rooms }).from(bookings)
       .innerJoin(rooms, eq(bookings.roomId, rooms.id)).where(eq(bookings.id, payment.bookingId));
     const all = await tx.select().from(payments).where(eq(payments.bookingId, booking.id));
     await queueEmails(tx, { booking, room, paidPaise: paidSoFar(all) }, "refunded", payment);
+    return payment;
   });
 }
 

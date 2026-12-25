@@ -62,9 +62,14 @@ export async function signIn(db: Db, email: string, password: string, now = new 
   // Someone unknown costs the same time as a wrong password, so the wait doesn't say who works here.
   const matches = await passwordMatches(password, person?.passwordHash ?? (await (decoy ??= hashPassword(randomBytes(16).toString("hex")))));
   if (!person?.active || !matches) return null;
-  await openSession(db, person, now);
-  await record(db, person, "Signed in");
-  return person;
+  return db.transaction(async (tx) => {
+    // Checking takes a moment. If the password was reset or the account switched off meanwhile, the old one must not open a session.
+    const [current] = await tx.select().from(staff).where(eq(staff.id, person.id)).for("update");
+    if (!current?.active || current.passwordHash !== person.passwordHash) return null;
+    await openSession(tx, current, now);
+    await record(tx, current, "Signed in");
+    return current;
+  });
 }
 
 export async function signOut(db: Db) {

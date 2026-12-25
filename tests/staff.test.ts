@@ -95,9 +95,50 @@ test("guessing gets the same answer for everyone, then is stopped", async () => 
   const wrong = await accounts.login({}, form({ email: "owner@example.com", password: "wrong wrong wrong" }));
   expect(await accounts.login({}, form({ email: "nobody@example.com", password: "wrong wrong wrong" }))).toEqual(wrong);
   // From a different computer each time, one account still locks.
+  const { rateLimits } = await import("@/db/schema");
+  const tries = async (email: string) => (await db.select().from(rateLimits).where(eq(rateLimits.key, `staff-login-as:${email}`)))[0]?.count;
   let last: desk.FormState = {};
-  for (let i = 0; i < 11; i++) { browser.ip += 1; last = await accounts.login({}, form({ email: "target@example.com", password: "x" })); }
+  // One computer is stopped at ten, and what it tries after that isn't held against the account.
+  for (let i = 0; i < 14; i++) last = await accounts.login({}, form({ email: "target@example.com", password: "x" }));
   expect(last.error).toMatch(/Too many/);
+  expect(await tries("target@example.com")).toBeLessThanOrEqual(10);
+  // Spaces that survive the length cut don't start a new count.
+  browser.ip += 1;
+  await accounts.login({}, form({ email: `spaces@example.com${" ".repeat(200)}z`, password: "x" }));
+  expect(await tries("spaces@example.com")).toBe(1);
+  await db.update(rateLimits).set({ count: 60 }).where(eq(rateLimits.key, "staff-login-as:target@example.com"));
+  browser.ip += 1;
+  expect((await accounts.login({}, form({ email: "target@example.com", password: "x" }))).error).toMatch(/Too many/);
+});
+
+test("a password reset beats a sign-in or a password change that was already under way", async () => {
+  as("owner");
+  const email = "race@example.com";
+  const old = "old password 12345";
+  await accounts.addStaff({}, form({ name: "Racer", email, password: old, role: "reception" }));
+  const [person] = await db.select().from(staff).where(eq(staff.email, email));
+  as();
+  await expect(accounts.login({}, form({ email, password: old }))).rejects.toThrow("to /staff");
+  const theirs = browser.jar;
+  // The reset lands while the slow password check is running.
+  const reset = () => db.transaction(async (tx) => {
+    await tx.update(staff).set({ passwordHash: "argon2id$8$1$1$AAAAAAAAAAAAAAAAAAAAAA==$AAAA" }).where(eq(staff.id, person.id));
+    await tx.delete(staffSessions).where(eq(staffSessions.staffId, person.id));
+  });
+  const during = async (work: () => Promise<unknown>) => {
+    const running = work().catch((e: Error) => e);
+    await new Promise((done) => setTimeout(done, 5));
+    await reset();
+    return running;
+  };
+  browser.jar = theirs;
+  await during(() => accounts.changePassword({}, form({ current: old, password: "their new password 1" })));
+  const [after] = await db.select().from(staff).where(eq(staff.id, person.id));
+  expect(after.passwordHash).toMatch(/^argon2id\$8/);
+  await db.update(staff).set({ passwordHash: person.passwordHash }).where(eq(staff.id, person.id));
+  as();
+  await during(() => accounts.login({}, form({ email, password: old })));
+  expect(await db.select().from(staffSessions).where(eq(staffSessions.staffId, person.id))).toEqual([]);
 });
 
 test("every action checks who is asking", async () => {

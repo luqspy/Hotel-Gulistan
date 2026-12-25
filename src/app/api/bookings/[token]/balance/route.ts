@@ -3,12 +3,14 @@ import { openBooking } from "@/lib/access";
 import { addPayment } from "@/lib/bookings";
 import { createOrder, paymentsReady } from "@/lib/payments";
 import { allow } from "@/lib/rate-limit";
+import { fromAnotherSite } from "@/lib/request";
 
 const fail = (error: string, status: number) => Response.json({ error }, { status });
 
 /** Opens an order for whatever is left to pay. The amount comes from our records, never from the browser. */
-export async function POST(_: Request, { params }: RouteContext<"/api/bookings/[token]/balance">) {
+export async function POST(request: Request, { params }: RouteContext<"/api/bookings/[token]/balance">) {
   if (!paymentsReady()) return fail("Online payment isn't available right now. Please call reception.", 503);
+  if (fromAnotherSite(request)) return new Response(null, { status: 403 });
   const db = await getDb();
   const found = await openBooking(db, (await params).token);
   if (!found) return fail("Booking not found.", 404);

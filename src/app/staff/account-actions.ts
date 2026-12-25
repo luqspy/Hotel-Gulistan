@@ -21,11 +21,11 @@ const Role = z.enum(["reception", "manager", "owner"], "Choose a role.");
 
 export async function login(_: FormState, form: FormData): Promise<FormState> {
   const db = await getDb();
-  const email = String(form.get("email") ?? "").trim().toLowerCase().slice(0, 200);
+  const email = String(form.get("email") ?? "").trim().toLowerCase().slice(0, 200).trim(); // Trimmed again, or spaces before the cut would start a new count.
   const password = String(form.get("password") ?? "").slice(0, 200);
-  // Counted by address and by account, so neither one computer nor many can keep guessing.
-  const [here, account] = [await allow(db, "staff-login", 10, 15), await allow(db, "staff-login-as", 10, 15, email)];
-  if (!here || !account) return { error: TOO_MANY };
+  // Counted by address first. Tries refused there don't count against the account, and the account's own limit is
+  // higher, so one computer can't lock somebody else out. It still stops guessing from many computers.
+  if (!(await allow(db, "staff-login", 10, 15)) || !(await allow(db, "staff-login-as", 60, 15, email))) return { error: TOO_MANY };
   if (!(await signIn(db, email, password))) return { error: "That email and password don't match a staff account." };
   redirect("/staff");
 }
@@ -54,11 +54,15 @@ export async function changePassword(_: FormState, form: FormData): Promise<Form
   const next = Password.safeParse(form.get("password"));
   if (!next.success) return { error: next.error.issues[0].message };
   const passwordHash = await hashPassword(next.data);
-  await db.transaction(async (tx) => {
-    await tx.update(staff).set({ passwordHash }).where(eq(staff.id, me.id));
+  const changed = await db.transaction(async (tx) => {
+    // Only if the password just checked is still the one on file: an owner may have reset it meanwhile.
+    const [row] = await tx.update(staff).set({ passwordHash }).where(and(eq(staff.id, me.id), eq(staff.active, true), eq(staff.passwordHash, me.passwordHash))).returning();
+    if (!row) return false;
     await endSessions(tx, me.id, true);
     await record(tx, me, "Changed their own password");
+    return true;
   });
+  if (!changed) return { error: "Your account was changed a moment ago. Sign in again." };
   return { done: "Password changed. Any other devices are signed out." };
 }
 

@@ -5,12 +5,14 @@ import { confirmPayment, finishRefund, noteFailure } from "@/lib/bookings";
 import { deliver } from "@/lib/email";
 import { webhookSignatureValid } from "@/lib/payments";
 import { refundOf } from "@/lib/refunds";
+import { readText } from "@/lib/request";
 
 const ignored = () => Response.json({ ignored: true });
 
 /** Razorpay calls this, sometimes twice or out of order. Any answer other than 2xx makes it try again later. */
 export async function POST(request: Request) {
-  const raw = await request.text();
+  const raw = await readText(request, 256 * 1024);
+  if (raw === null) return Response.json({ error: "Too large" }, { status: 413 });
   if (!webhookSignatureValid(raw, request.headers.get("x-razorpay-signature") ?? "")) {
     return Response.json({ error: "Bad signature" }, { status: 400 });
   }

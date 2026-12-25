@@ -89,18 +89,20 @@ Anything added later, such as visitor statistics, must be added there too.
 - Starting a payment holds the room for 15 minutes. The price is always worked out on the server.
 - Book now takes the full total. Reserve now takes 30% of the total after any coupon; the guest pays the rest
   from their booking page.
-- A coupon use counts while a booking is held or confirmed, and is given back if it expires or is cancelled.
+- A coupon use counts while a booking is held or confirmed, and is given back if it expires or is cancelled. The limit for
+  each guest goes by email and phone, which a guest can change, so give a valuable coupon a total limit too.
 - Every order is a row in `payments`, so advances, balances and refunds are tracked one by one.
 - A booking is confirmed once Razorpay reports the money captured, through the guest's browser or the
   webhook, whichever comes first. Repeats are harmless.
-- If a payment arrives after the hold ended, the booking is confirmed when the room and coupon are still free.
-  Otherwise it appears under "Refunds to settle" on the staff page.
+- If a payment arrives after the hold ended, the booking is confirmed when the room is still free and a guest could still
+  book the same stay at the same price and with the same coupon. Otherwise it appears under "Refunds to settle" on the staff page.
 - Money taken at the desk is recorded on the booking. It counts towards the balance and revenue, and its refunds are
   handed back by staff and marked as done.
 - A room closed for repairs is a booking row with source `closure`, so the same no-overlap rule protects it. Closures
   are left out of lists, counts, charts and Excel.
 - Phone, walk-in and travel-site bookings must be added at `/staff/new`, or the website may sell the same room.
-- Guests sign in at `/account` with a six-digit code sent to the email they booked with. A booking opens only
+- Guests sign in at `/account` with an eight-digit code sent to the email they booked with. The code works only
+  in the browser that asked for it, and only for someone with a booking that was paid or confirmed. A booking opens only
   for that guest, or in the browser that made it for 7 days. Knowing its address isn't enough.
 - Confirmation and receipt PDFs are made from the database when asked for, and are attached to emails.
 - Emails that fail stay queued, and the staff page offers to send them again.

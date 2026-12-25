@@ -5,12 +5,14 @@ import { rooms } from "@/db/schema";
 import { BookingError, quote } from "@/lib/bookings";
 import { stayProblem } from "@/lib/dates";
 import { allow } from "@/lib/rate-limit";
+import { fromAnotherSite, readJson } from "@/lib/request";
 
 const Input = z.object({ roomId: z.uuid(), checkIn: z.string(), checkOut: z.string(), couponCode: z.string().trim().min(1, "Enter a coupon code.").max(30) });
 
 /** Checks a coupon and shows the new price. Limited, so codes can't be guessed in bulk. */
 export async function POST(request: Request) {
-  const parsed = Input.safeParse(await request.json().catch(() => null));
+  if (fromAnotherSite(request)) return Response.json({ error: "Please use our own website." }, { status: 403 });
+  const parsed = Input.safeParse(await readJson(request));
   if (!parsed.success) return Response.json({ error: parsed.error.issues[0].message }, { status: 400 });
   const { roomId, couponCode, ...stay } = parsed.data;
   const problem = stayProblem(stay.checkIn, stay.checkOut);

@@ -11,6 +11,7 @@ import { refundOf } from "@/lib/refunds";
 import { rupees } from "@/lib/format";
 import { hotel } from "@/lib/hotel";
 import { paymentsReady, testKeys } from "@/lib/payments";
+import { signOut } from "../../account/actions";
 import { PayPanel } from "./pay-panel";
 
 export const metadata: Metadata = { title: "Your booking", robots: { index: false, follow: false }, referrer: "no-referrer" };
@@ -90,7 +91,7 @@ export default async function BookingPage({ params }: PageProps<"/booking/[token
           {lost && (
             <>
               <h1 className="text-4xl md:text-5xl">We couldn&apos;t confirm your room</h1>
-              <p className="mt-5 text-lg">Your payment reached us after your hold had ended, and we could no longer keep the booking. We&apos;re sorry. {owed.length ? "Reception will refund you in full." : "We have refunded you in full."}</p>
+              <p className="mt-5 text-lg">We received your payment, but by then we could no longer keep the booking. We&apos;re sorry. {owed.length ? "Reception will refund you in full." : "We have refunded you in full."}</p>
               <p className="mt-3">Quote reference <strong>{b.reference}</strong> if you call <Phones />.</p>
             </>
           )}
@@ -113,6 +114,7 @@ export default async function BookingPage({ params }: PageProps<"/booking/[token
               <p className="mt-3">Reference {b.reference}. Questions? Call <Phones />.</p>
             </>
           )}
+          <form action={signOut} className="mt-10 text-muted">On a shared computer? <button className="link">Sign out</button> so nobody else can open this booking here.</form>
         </div>
         <aside className="self-start bg-sand p-6">
           <StaySummary title={title} guests={b.guests} checkIn={b.checkIn} checkOut={b.checkOut} price={b} couponCode={b.couponCode} after={lines} />

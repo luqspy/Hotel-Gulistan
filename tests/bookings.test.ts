@@ -220,9 +220,14 @@ test("the per-customer limit follows the email or the phone number", async () =>
   await addCoupon({ perCustomerLimit: 1 });
   const again = (i: number, over: Partial<WebBooking>) =>
     hold(`c${i}`, now, { checkIn: `2027-06-0${i}`, checkOut: `2027-06-0${i + 1}`, couponCode: "WINTER", expectedPaise: 270000, ...over });
-  await again(1, {});
-  await expect(again(2, { email: "GUEST@example.com", phone: "9000000000" })).rejects.toThrow(/already used/);
-  await expect(again(3, { email: "new@example.com", phone: "099999-99999" })).rejects.toThrow(/already used/);
+  const first = await again(1, {});
+  // The same browser can't hold a second one. Somebody else's unpaid hold in this guest's name doesn't count.
+  await expect(createWebBooking(db, guest({ checkIn: "2027-06-08", checkOut: "2027-06-09", couponCode: "WINTER", expectedPaise: 270000 }), now, [first.id])).rejects.toThrow(/can't be used/);
+  await again(6, {});
+  expect((await confirmPayment(db, "c1", "p1", later(1)))?.status).toBe("paid");
+  expect((await confirmPayment(db, "c6", "p6", later(2)))?.status).toBe("refund_due"); // the limit holds when both are paid
+  await expect(again(2, { email: "GUEST@example.com", phone: "9000000000" })).rejects.toThrow(/can't be used/);
+  await expect(again(3, { email: "new@example.com", phone: "099999-99999" })).rejects.toThrow(/can't be used/);
   await again(4, { email: "new@example.com", phone: "9000000000" });
 });
 
@@ -232,6 +237,48 @@ test.each([true, false])("an expired hold can't be paid late to get round a coup
   await hold("o2", later(20), { checkIn: "2027-07-01", checkOut: "2027-07-02", couponCode: "WINTER", expectedPaise: 270000 });
   if (released) await releaseHold(db, (await db.select().from(bookings).where(eq(bookings.totalPaise, 540000)))[0].token);
   expect((await confirmPayment(db, "o1", "p1", later(21)))?.status).toBe("refund_due");
+});
+
+test("a late payment can't bring back an old price, an ended coupon, a room off sale or a past date", async () => {
+  const set = (values: Partial<typeof rooms.$inferInsert>) => db.update(rooms).set(values).where(eq(rooms.id, roomId));
+  const late = async (order: string, at = later(20)) => (await confirmPayment(db, order, `p-${order}`, at))?.status;
+  try {
+    await hold("dear"); await set({ pricePaise: 350000 });
+    expect(await late("dear")).toBe("refund_due");
+    await set({ pricePaise: 300000 });
+    await hold("off", later(30)); await set({ active: false });
+    expect(await late("off", later(50))).toBe("refund_due");
+    await set({ active: true });
+    await hold("past", later(60));
+    expect(await late("past", new Date("2027-03-11T06:00:00Z"))).toBe("refund_due");
+    await addCoupon();
+    await hold("ended", later(80), { couponCode: "WINTER", expectedPaise: 540000 });
+    await db.update(coupons).set({ active: false });
+    expect(await late("ended", later(100))).toBe("refund_due");
+    // In time, the guest keeps the price they were shown.
+    await hold("intime", later(120)); await set({ pricePaise: 350000 });
+    expect(await late("intime", later(121))).toBe("paid");
+  } finally {
+    await set({ pricePaise: 300000, active: true });
+  }
+});
+
+test("a refund that got no answer never undoes Razorpay's own answer", async () => {
+  const booking = await hold("o1");
+  await confirmPayment(db, "o1", "p1", later(1));
+  const [owed] = await cancelBooking(db, booking.id, 50, later(2));
+  const claimed = await claimRefund(db, owed.id);
+  await finishRefund(db, owed.id, { id: "r1", done: true }); // the webhook is first
+  expect(await finishRefund(db, owed.id, { id: null, done: false, failed: true, claimed: claimed.refundId })).toBeNull();
+  await expect(claimRefund(db, owed.id)).rejects.toThrow(/already refunded/);
+
+  const next = await hold("o2", later(3));
+  await confirmPayment(db, "o2", "p2", later(4));
+  const [slow] = await cancelBooking(db, next.id, 50, later(5));
+  await claimRefund(db, slow.id);
+  await finishRefund(db, slow.id, { id: "r2", done: false }); // accepted, and its bank is working on it
+  expect(await finishRefund(db, slow.id, { id: null, done: false, failed: true, claimed: null })).toBeNull();
+  await expect(claimRefund(db, slow.id)).rejects.toThrow(/no payment to refund/);
 });
 
 test("staff bookings block the room and owe nothing online", async () => {

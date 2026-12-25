@@ -30,7 +30,7 @@ export const policies: Record<string, Policy> = {
         ["Your name, phone number and email address", "Your room, dates, number of guests and any coupon", "Anything you write in the note", "What you paid, when, how, and the payment's reference number", "Copies of the emails we send you about the booking"],
         "If you start a booking and don't pay, we still have the details you entered.",
         "When you sign in to My bookings, we email you a code. We keep a scrambled form of it until it is used or replaced, or until we next clear out old codes.",
-        "To stop misuse, we count sign-in, booking and coupon attempts by internet address. We clear these counts once their time limit, an hour at most, has passed and someone next uses those parts of the site."],
+        "To stop misuse, we count sign-in, booking and coupon attempts by internet address, and sign-in attempts by email address too. We clear these counts once their time limit, a day at most, has passed and someone next uses those parts of the site."],
       ["Why we use it", "To take and manage your booking, take payment, give refunds, send your confirmation and receipts, contact you about your stay, keep accounts, and protect the site from misuse. We don't sell your details or use them for advertising."],
       ["Who else handles it",
         ["Razorpay takes online payments. Card and bank details go straight to Razorpay and never reach us.", "Resend delivers our emails.", "The companies that host our website and database store information for us.", ...(mapOn ? ["Google shows the map on our home page, only if you allow it."] : [])],
@@ -87,7 +87,7 @@ export const policies: Record<string, Policy> = {
     sections: [
       ["What cookies are", "Small notes a website leaves in your browser so it can remember something, such as that you are signed in."],
       ["Cookies the site needs", "These are always on, because the site can't do these jobs without them. None of them follow you to other websites.",
-        ["gulistan_guest keeps you signed in to My bookings for 7 days.", "gulistan_guest_ followed by a short code lets the browser you booked with open that booking for 7 days.", `gulistan_consent remembers your cookie choice for ${CONSENT_DAYS} days.`, "gulistan_staff keeps hotel staff signed in for 12 hours. Guests never get it."]],
+        ["gulistan_guest keeps you signed in to My bookings for 7 days.", "gulistan_code makes sure a sign-in code works only in the browser that asked for it. It lasts an hour.", "gulistan_guest_ followed by a short code lets the browser you booked with open that booking for 7 days.", `gulistan_consent remembers your cookie choice for ${CONSENT_DAYS} days.`, "gulistan_staff keeps hotel staff signed in for 12 hours. Guests never get it."]],
       ["Google map", mapOn
         ? "Our home page can show a Google map. It loads only if you allow it. Google then receives your internet address and may set its own cookies. If you say no, the address and directions link still work."
         : "We don't show a Google map at the moment. If we add one, it will load only if you allow it, because Google would receive your internet address and might set its own cookies."],

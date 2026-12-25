@@ -35,7 +35,7 @@ function guestMessage(d: Details, kind: Kind, payment?: Payment): Message {
     case "refund_due":
       return b.status === "confirmed"
         ? { subject: `You paid twice: ${b.reference}`, heading: "You paid twice", intro: `${b.guestName}, we received an extra payment of ${amount}. Your booking is safe, and reception will refund the extra payment in full.` }
-        : { subject: `We couldn't confirm your room: ${b.reference}`, heading: "We couldn't confirm your room", intro: `Sorry, ${b.guestName}. Your payment of ${amount} reached us after your hold had ended, and we could no longer keep the booking. You don't have a room for these dates. Reception will refund you in full. Call us if you'd like help finding another room.` };
+        : { subject: `We couldn't confirm your room: ${b.reference}`, heading: "We couldn't confirm your room", intro: `Sorry, ${b.guestName}. Your payment of ${amount} reached us, but by then we could no longer keep the booking. You don't have a room for these dates. Reception will refund you in full. Call us if you'd like help finding another room.` };
     case "cancelled":
       return { subject: `Your booking is cancelled: ${b.reference}`, heading: "Your booking is cancelled", intro: `${b.guestName}, your booking is cancelled. If a refund is due, we'll email you again when it's sent.` };
     case "refunded": {

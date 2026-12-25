@@ -3,6 +3,7 @@ import { nightsBetween } from "./dates";
 import { bookingStates, type exportRows } from "./desk";
 import { hotel } from "./hotel";
 import { keptOf, refundOf } from "./refunds";
+import { printable } from "./request";
 
 type Row = Awaited<ReturnType<typeof exportRows>>[number];
 type Column = { header: string; width: number; value: (row: Row) => string | number | Date | null; format?: string };
@@ -39,7 +40,7 @@ export function bookingsWorkbook(rows: Row[]) {
   const body = rows.map((row) => columns.map((c) => {
     const value = c.value(row);
     if (value === null) return null;
-    if (typeof value === "string") return { value, type: String, format: "@" };
+    if (typeof value === "string") return { value: printable(value), type: String, format: "@" };
     return value instanceof Date ? { value, type: Date, format: c.format } : { value, type: Number, format: c.format };
   }));
   return writeExcelFile([header, ...body], { sheet: "Bookings", columns: columns.map((c) => ({ width: c.width })), stickyRowsCount: 1 }).toBuffer();

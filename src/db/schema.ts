@@ -127,9 +127,10 @@ export const payments = pgTable(
   (t) => [index("payments_booking").on(t.bookingId), check("payments_amount", sql`${t.amountPaise} >= 100`), check("payments_refund", sql`${t.refundPaise} between 100 and ${t.amountPaise}`), check("payments_order", sql`${t.method} <> 'razorpay' or ${t.orderId} is not null`)],
 ).enableRLS();
 
-/** One row for each address asking to sign in. Asking again replaces the code. */
+/** One row for each address and browser asking to sign in. Asking again replaces the code. */
 export const loginCodes = pgTable("login_codes", {
-  email: text().primaryKey(),
+  /** A hash of the address and the browser's cookie. The column kept its first name. */
+  key: text("email").primaryKey(),
   codeHash: text("code_hash").notNull(),
   attempts: integer().notNull().default(0),
   expiresAt: at("expires_at").notNull(),
