@@ -31,7 +31,7 @@ function loadRazorpay() {
 export function PayPanel(props: Props) {
   const router = useRouter();
   const [state, setState] = useState<"ready" | "opening" | "checking">("ready");
-  const [message, setMessage] = useState(props.failure ? `Your last try didn't go through: ${props.failure} You can try again.` : "");
+  const [message, setMessage] = useState(props.failure ? `Your last payment failed. ${props.failure} You can try again.` : "");
   const dismissed = props.secondsLeft === undefined ? "Payment wasn't completed. You can try again." : "Payment wasn't completed. Your room is still held, so you can try again.";
 
   // When the hold runs out, let the server decide what the page should say.
@@ -80,7 +80,7 @@ export function PayPanel(props: Props) {
         name: hotel.name, description: props.description, prefill: props.prefill,
         theme: { color: "#23211e" }, ...(props.secondsLeft === undefined ? {} : { timeout: props.secondsLeft }),
         handler: verify,
-        modal: { ondismiss: () => { setState("ready"); setMessage(reason ? `Your last try didn't go through: ${reason} You can try again.` : dismissed); } },
+        modal: { ondismiss: () => { setState("ready"); setMessage(reason ? `Your last payment failed. ${reason} You can try again.` : dismissed); } },
       });
       // Razorpay's window shows this too and lets the guest try again there. Kept for when they close it.
       checkout.on("payment.failed", ({ error }) => { reason = error?.description ?? "The bank refused it."; });
