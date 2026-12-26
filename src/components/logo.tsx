@@ -28,7 +28,7 @@ export function Logo() {
 
   return (
     <>
-      <Link href="/" onClick={count} className="select-none py-3 whitespace-nowrap text-center font-display text-[min(1.85rem,6.6vw)] leading-none">{hotel.name}</Link>
+      <Link href="/" onClick={count} className="select-none py-3 whitespace-nowrap text-center font-display text-[min(1.85rem,5.9vw)] leading-none">{hotel.name}</Link>
       <span aria-hidden className={`pointer-events-none fixed inset-0 z-50 bg-ink transition-opacity duration-300 motion-reduce:transition-none ${leaving ? "opacity-100" : "opacity-0"}`} />
     </>
   );

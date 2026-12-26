@@ -25,6 +25,7 @@ const groups: { title: string; links: (DeskLink & { role: Role })[] }[] = [
   {
     title: "Hotel", links: [
       { href: "/staff/rooms", label: "Rooms and prices", role: "manager" },
+      { href: "/staff/channels", label: "Travel sites", role: "manager" },
       { href: "/staff/team", label: "Staff accounts", role: "owner" },
       { href: "/staff/record", label: "Change record", role: "owner" },
     ],

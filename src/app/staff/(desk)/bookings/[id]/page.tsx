@@ -6,6 +6,7 @@ import { ActionForm } from "@/components/action-form";
 import { getDb } from "@/db";
 import { auditLog, bookings, type Payment } from "@/db/schema";
 import { findById } from "@/lib/bookings";
+import { channelName } from "@/lib/channels";
 import { formatDate, nightsBetween } from "@/lib/dates";
 import { busyRooms } from "@/lib/catalogue";
 import { bookingStates, listRooms } from "@/lib/desk";
@@ -52,7 +53,8 @@ export default async function BookingPage({ params }: PageProps<"/staff/bookings
     ["Email", b.email && <a className="link break-all" href={`mailto:${b.email}`}>{b.email}</a>],
     ["Other bookings", others.n > 0 && <Link className="link" href={`/staff/bookings?q=${encodeURIComponent(b.email ?? "")}`}>{others.n}</Link>],
     ["Notes", b.notes],
-    ["Booked", b.source === "import" ? "Copied from the 2026 spreadsheet" : `${formatMoment(b.createdAt)}, ${b.source === "web" ? "on the website" : "by staff"}`],
+    ["Booked", b.source === "import" ? "Copied from the 2026 spreadsheet" : `${formatMoment(b.createdAt)}, ${b.source === "web" ? "on the website" : b.source === "channel" ? `on ${channelName(b.channel)}` : "by staff"}`],
+    [`${channelName(b.channel)} number`, b.channelReference],
     ["Next-stay coupon", nextCoupon && `${nextCoupon.code}, ${nextCoupon.value}% off${nextCoupon.active ? `, until ${formatDate(nextCoupon.expiresOn!)}` : ", switched off"}`],
     ["Cancelled", b.cancelledAt && formatMoment(b.cancelledAt)],
   ];
@@ -112,6 +114,7 @@ export default async function BookingPage({ params }: PageProps<"/staff/bookings
 
         <section className="panel">
           <h2 className="text-2xl">Money</h2>
+          {b.source === "channel" && <p className="mt-2 font-semibold">The guest may have paid {channelName(b.channel)} already. Check there before you ask for money.</p>}
           <dl className="mt-3 divide-y divide-line border-y border-line">
             {money.map(([k, v, strong]) => <div key={k} className={`flex justify-between gap-4 py-2 ${strong ? "font-semibold" : ""}`}><dt className={strong ? "" : "text-muted"}>{k}</dt><dd className="tabular-nums">{v}</dd></div>)}
           </dl>
@@ -162,6 +165,7 @@ export default async function BookingPage({ params }: PageProps<"/staff/bookings
       {confirmed && (
         <section className="panel mt-5">
           <h2 className="text-2xl">Cancel this booking</h2>
+          {b.source === "channel" && <p className="mt-2 max-w-xl font-semibold">Cancel it on {channelName(b.channel)} instead, and it goes from here by itself. Cancelling only here leaves the guest with a booking.</p>}
           <p className="mt-2 max-w-xl">{rooms.length > 1 ? "All the rooms go" : "The room goes"} back on sale{b.email ? " and the guest gets an email" : ""}. {paidPaise > 0 && `Cancelled now, the policy gives back ${back(rule)}${rule === 100 ? ", everything paid" : `, ${rule}% of what was paid`}.${manager ? "" : " Only a manager can send a refund."}`}</p>
           <div className="mt-4 flex flex-wrap gap-x-8 gap-y-3">
             {manager && paidPaise > 0 && shares.map((s) => <ActionForm key={s} action={cancel} plain submit={`Cancel and refund ${back(s)} (${shareName(s)})`} confirm={`Cancel ${b.guestName}'s booking and refund ${back(s)}? This can't be undone.`}><Id value={b.id} /><input type="hidden" name="share" value={s} /></ActionForm>)}

@@ -23,7 +23,9 @@ const nearby = [
 ];
 
 export default async function Home() {
-  const prices = (await typesOnSale(await getDb())).map((r) => r.pricePaise);
+  const types = await typesOnSale(await getDb());
+  const prices = types.map((r) => r.pricePaise);
+  const hall = types.find((t) => t.hall);
   const structured = {
     "@context": "https://schema.org",
     "@type": "Hotel",
@@ -66,11 +68,11 @@ export default async function Home() {
           <section id="house" className="shell scroll-mt-24 pb-[35svh]">
             <div className="grid gap-x-16 gap-y-14 md:grid-cols-[1.25fr_1fr]">
               <figure>
-                <Image src={lounge} alt="Long wood-panelled lounge with a patterned wooden ceiling and red carpet" placeholder="blur" sizes="(min-width: 768px) 42rem, 100vw" className="aspect-[4/5] w-full object-cover object-[50%_30%]" />
-                <figcaption className="mt-5 max-w-md"><h2 className="text-4xl md:text-5xl">The lounge</h2><p className="mt-3">Look up: the ceiling is patterned wood from wall to wall. Fitted wooden ceilings, called khatamband, are one of Kashmir&apos;s old crafts.</p></figcaption>
+                <Image src={lounge} alt="Long wood-panelled dining hall with a patterned wooden ceiling and red carpet" placeholder="blur" sizes="(min-width: 768px) 42rem, 100vw" className="aspect-[4/5] w-full rounded-2xl object-cover object-[50%_30%]" />
+                <figcaption className="mt-5 max-w-md"><h2 className="text-4xl md:text-5xl">The dining hall</h2><p className="mt-3">Look up: the ceiling is patterned wood from wall to wall. Fitted wooden ceilings, called khatamband, are one of Kashmir&apos;s old crafts.{hall && <> Your group can have the whole hall for a day. <PageLink href={`/rooms/${hall.slug}`} className="link">See the hall</PageLink></>}</p></figcaption>
               </figure>
               <figure className="md:mt-48">
-                <Image src={garden} alt="Lawn and red flowers in front of the yellow hotel, under blue-framed arched windows" placeholder="blur" sizes="(min-width: 768px) 32rem, 100vw" className="aspect-[4/5] w-full object-cover object-bottom" />
+                <Image src={garden} alt="Lawn and red flowers in front of the yellow hotel, under blue-framed arched windows" placeholder="blur" sizes="(min-width: 768px) 32rem, 100vw" className="aspect-[4/5] w-full rounded-2xl object-cover object-bottom" />
                 <figcaption className="mt-5 max-w-md"><h2 className="text-4xl md:text-5xl">The garden</h2><p className="mt-3">A green lawn and a bank of flowers, right under the blue-framed windows.</p></figcaption>
               </figure>
             </div>
@@ -110,11 +112,11 @@ export default async function Home() {
             </div>
           </div>
           <div className="grid gap-3 self-start">
-            <Image src={sign} alt="The hotel's blue sign, reading Hotel Gulistan, Home away from home" placeholder="blur" sizes="(min-width: 1024px) 40rem, 100vw" className="aspect-[8/5] w-full object-cover object-[50%_60%]" />
-            <Image src={lane} alt="The turn from the main road into the hotel's lane, beside the pink wall" placeholder="blur" sizes="(min-width: 1024px) 40rem, 100vw" className="aspect-[5/2] w-full object-cover object-[50%_60%]" />
+            <Image src={sign} alt="The hotel's blue sign, reading Hotel Gulistan, Home away from home" placeholder="blur" sizes="(min-width: 1024px) 40rem, 100vw" className="aspect-[8/5] w-full rounded-2xl object-cover object-[50%_60%]" />
+            <Image src={lane} alt="The turn from the main road into the hotel's lane, beside the pink wall" placeholder="blur" sizes="(min-width: 1024px) 40rem, 100vw" className="aspect-[5/2] w-full rounded-2xl object-cover object-[50%_60%]" />
           </div>
         </div>
-        <HotelMap />
+        <div className="pb-20 empty:hidden md:pb-28"><HotelMap /></div>
       </section>
     </Page>
   );

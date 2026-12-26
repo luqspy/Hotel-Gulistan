@@ -92,7 +92,7 @@ function layout(m: Message, rows: [string, string][], link?: { label: string; ur
   const text = [m.heading, "", m.intro, "", ...rows.map(([k, v]) => `${k}: ${v}`), "", ...(link ? [`${link.label}: ${link.url}`, ""] : []), hotel.name, address, phones].join("\n");
   const html = `<!doctype html><html lang="en"><body style="margin:0;background:${brand.page};font-family:Arial,Helvetica,sans-serif;color:${brand.ink}">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px 12px">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#fff;border-radius:12px;overflow:hidden">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#fff;border-radius:20px;overflow:hidden">
 <tr><td style="background:${brand.ink};color:${brand.accent};padding:20px 28px;font-size:18px;font-weight:bold">${hotel.name}</td></tr>
 <tr><td style="padding:28px">
 <h1 style="margin:0 0 12px;font-size:24px">${escape(m.heading)}</h1>
@@ -100,7 +100,7 @@ function layout(m: Message, rows: [string, string][], link?: { label: string; ur
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:15px">
 ${rows.map(([k, v]) => `<tr><td style="padding:9px 0;border-top:1px solid ${brand.line};color:${brand.muted}">${k}</td><td align="right" style="padding:9px 0;border-top:1px solid ${brand.line};font-weight:bold">${escape(v)}</td></tr>`).join("\n")}
 </table>
-${link ? `<p style="margin:24px 0"><a href="${link.url}" style="display:inline-block;background:${brand.button};color:#fff;text-decoration:none;padding:13px 22px;border-radius:8px;font-weight:bold">${link.label}</a></p>` : ""}
+${link ? `<p style="margin:24px 0"><a href="${link.url}" style="display:inline-block;background:${brand.button};color:#fff;text-decoration:none;padding:13px 24px;border-radius:14px;font-weight:bold">${link.label}</a></p>` : ""}
 <p style="margin:0;font-size:14px;line-height:1.55;color:${brand.muted}">${escape(address)}<br>${phones}<br><a href="${hotel.maps}" style="color:${brand.ink}">Open in Google Maps</a></p>
 </td></tr></table></td></tr></table></body></html>`;
   return { subject: m.subject, html, text };
@@ -170,6 +170,13 @@ export async function sendLoginCode(recipient: string, code: string, minutes: nu
     intro: `Enter this code to see your bookings. It works once, for ${minutes} minutes. If you didn't ask for it, ignore this email and don't share the code with anyone.`,
   }, [["Code", code]]);
   await send({ id: crypto.randomUUID(), name: "sign-in-code", recipient, ...letter });
+}
+
+/** Something for staff to look at that isn't a booking of ours yet, so it isn't kept in the database either. */
+export async function sendNotice(subject: string, intro: string, rows: [string, string][], path: string) {
+  const recipient = process.env.HOTEL_EMAIL;
+  if (!recipient) return;
+  await send({ id: crypto.randomUUID(), name: "staff-notice", recipient, ...layout({ subject, heading: "Please check this", intro }, rows, { label: "Open the staff page", url: `${siteUrl()}${path}` }) });
 }
 
 type Outgoing = Letter & { id: string; name: string; recipient: string; files?: Attachment[] };

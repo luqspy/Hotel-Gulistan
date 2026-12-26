@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getDb } from "@/db";
 import { payments } from "@/db/schema";
 import { confirmPayment } from "@/lib/bookings";
+import { syncSoon } from "@/lib/channels";
 import { deliver } from "@/lib/email";
 import { checkoutSignatureValid, ensureCaptured } from "@/lib/payments";
 import { readJson } from "@/lib/request";
@@ -29,6 +30,7 @@ export async function POST(request: Request) {
     return Response.json({ error: "Payment is still being processed" }, { status: 202 });
   }
   const updated = await confirmPayment(db, orderId, paymentId);
+  syncSoon();
   await deliver(db, expected.bookingId);
   return Response.json({ status: updated?.status });
 }

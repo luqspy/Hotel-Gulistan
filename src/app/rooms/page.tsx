@@ -48,7 +48,7 @@ export default async function Rooms({ searchParams }: PageProps<"/rooms">) {
         </p>
         <ul className="mt-8 grid gap-6">
           {types.map((type, i) => (
-            <li key={type.id} className="grid overflow-hidden rounded-xl border border-line bg-white md:grid-cols-[19rem_1fr] lg:grid-cols-[24rem_1fr_16rem]">
+            <li key={type.id} className="grid overflow-hidden rounded-xl border border-line bg-white shadow-soft md:grid-cols-[19rem_1fr] lg:grid-cols-[24rem_1fr_16rem]">
               <PhotoSlider photos={type.photos} name={type.name} first={i === 0} sizes="(min-width: 1024px) 24rem, (min-width: 768px) 19rem, 100vw" className="aspect-[4/3] h-full w-full" />
               <div className="p-5 pb-0 md:p-7 md:pb-0 lg:pb-7">
                 <h3 className="text-3xl"><Link className="hover:underline" href={`/rooms/${type.slug}?${query}`}>{type.name}</Link></h3>

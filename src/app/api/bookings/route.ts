@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { getDb } from "@/db";
 import { addPayment, BookingError, createWebBooking, firstPayment, releaseHold } from "@/lib/bookings";
+import { syncSoon } from "@/lib/channels";
 import { browserBookings, rememberBooking } from "@/lib/customer";
 import { stayProblem } from "@/lib/dates";
 import { HOLD_MINUTES } from "@/lib/hotel";
@@ -61,6 +62,7 @@ export async function POST(request: Request) {
       return fail("We couldn't start the payment. You haven't been charged. Please try again.", 502);
     }
     await rememberBooking(db, booking);
+    syncSoon();
     return Response.json({ token: booking.token }, { status: 201 });
   } catch (error) {
     if (error instanceof BookingError) return fail(error.message, 409);

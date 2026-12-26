@@ -29,7 +29,7 @@ export function ActionForm({ action, submit, className, footerClass, plain, conf
       {children}
       <div className={footerClass}>
         <button className={plain ? "link" : "btn"} disabled={busy}>{busy ? "Working…" : submit}</button>
-        <p role="status" className={`font-semibold ${state.error || state.done ? "mt-2" : ""} ${state.error ? "text-danger" : "text-leaf"}`}>{state.error ?? state.done}</p>
+        <p role="status" className={`[overflow-wrap:anywhere] font-semibold ${state.error || state.done ? "mt-2" : ""} ${state.error ? "text-danger" : "text-leaf"}`}>{state.error ?? state.done}</p>
       </div>
     </form>
   );

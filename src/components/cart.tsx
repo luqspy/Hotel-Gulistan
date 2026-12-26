@@ -80,7 +80,7 @@ export function CartBar({ stay, first }: { stay: Stay; first: string }) {
   const beds = cart.rooms.filter((r) => !isHall(r)).length;
   const what = [beds && plural(beds, "room"), cart.rooms.length > beds && "the hall"].filter(Boolean).join(" and ");
   return (
-    <div className="on-dark sticky bottom-0 z-10 bg-ink text-ivory">
+    <div className="on-dark sticky bottom-0 z-10 rounded-t-xl bg-ink text-ivory">
       <div className="shell flex items-center justify-between gap-x-5 py-3">
         <p><strong>{what[0].toUpperCase() + what.slice(1)} in your cart</strong><span className="block text-ivory/80 max-sm:hidden">{formatDate(checkIn)} to {formatDate(checkOut)}</span></p>
         <Link className="btn" href="/cart"><span className="whitespace-nowrap">View cart</span></Link>

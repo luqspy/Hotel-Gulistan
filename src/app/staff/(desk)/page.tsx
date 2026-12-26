@@ -1,8 +1,8 @@
-import { asc, count, eq, inArray } from "drizzle-orm";
+import { asc, count, eq, inArray, isNotNull } from "drizzle-orm";
 import Link from "next/link";
 import { BookingFilters } from "@/components/booking-filters";
 import { getDb } from "@/db";
-import { bookings, emails, payments } from "@/db/schema";
+import { bookings, channelBookings, emails, payments } from "@/db/schema";
 import { formatDate, today } from "@/lib/dates";
 import { listRooms, snapshot } from "@/lib/desk";
 import { plural, rupees } from "@/lib/format";
@@ -57,13 +57,14 @@ export default async function Dashboard() {
   const db = await getDb();
   const manager = can(me, "manager");
   const day = today();
-  const [now, owed, [unsent], allRooms, sold] = await Promise.all([
+  const [now, owed, [unsent], allRooms, sold, [clashes]] = await Promise.all([
     snapshot(db),
     db.select({ payment: payments, booking: bookings }).from(payments).innerJoin(bookings, eq(payments.bookingId, bookings.id))
       .where(inArray(payments.status, ["refund_due", "refund_pending", "refund_failed"])).orderBy(asc(payments.createdAt)).limit(100),
     db.select({ n: count() }).from(emails).where(inArray(emails.status, ["pending", "failed"])),
     listRooms(db),
     manager ? salesByDay(db, `${day.slice(0, 4)}-01-01`, day) : null,
+    db.select({ n: count() }).from(channelBookings).where(isNotNull(channelBookings.problem)),
   ]);
   const sum = (period: string) => takingsOf(addUp([...sold!].filter(([d]) => d.startsWith(period)).map(([, t]) => t)));
   const states = { refund_due: "to refund", refund_failed: "refund failed", refund_pending: "being processed by Razorpay" } as Record<string, string>;
@@ -75,6 +76,9 @@ export default async function Dashboard() {
         <Link className="btn" href="/staff/new">Add a booking</Link>
       </div>
 
+      {clashes.n > 0 && (
+        <p className="mt-6 rounded-xl bg-sand p-5"><strong className="text-danger">{plural(clashes.n, "travel site booking")} to check.</strong> {manager ? <Link className="link ml-2" href="/staff/channels">See what is wrong</Link> : "Tell a manager now."}</p>
+      )}
       {unsent.n > 0 && (
         <form action={retryEmails} className="mt-6 rounded-xl bg-sand p-5">
           <strong>{plural(unsent.n, "email")} not sent.</strong> <button className="link ml-2">Try sending again</button>

@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { type AnyPgColumn, boolean, check, customType, date, index, integer, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { type AnyPgColumn, bigint, boolean, check, customType, date, index, integer, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 
 const at = (name: string) => timestamp(name, { withTimezone: true });
 
@@ -29,6 +29,8 @@ export const roomTypes = pgTable(
     /** Taken away by staff, but kept because old bookings point to it. */
     removed: boolean().notNull().default(false),
     sort: integer().notNull().default(0),
+    /** The same type's number at the channel manager. Empty means travel sites don't sell it. */
+    channelRoomId: integer("channel_room_id").unique(),
   },
   (t) => [check("room_types_price", sql`${t.pricePaise} > 0`), check("room_types_people", sql`${t.adults} > 0 and ${t.children} >= 0`)],
 ).enableRLS();
@@ -138,8 +140,11 @@ export const bookings = pgTable(
     /** After the discount. */
     totalPaise: integer("total_paise").notNull(),
     status: text({ enum: ["held", "confirmed", "expired", "cancelled"] }).notNull(),
-    /** closure: a room shut for repairs. Kept here so the no_overlap rule covers it; guestName is the reason. import: copied from the hotel's 2026 spreadsheet. */
-    source: text({ enum: ["web", "staff", "closure", "import"] }).notNull(),
+    /** closure: a room shut for repairs. Kept here so the no_overlap rule covers it; guestName is the reason. import: copied from the hotel's 2026 spreadsheet. channel: made on a travel site. */
+    source: text({ enum: ["web", "staff", "closure", "import", "channel"] }).notNull(),
+    /** Which travel site, such as "agoda", and its own booking number. */
+    channel: text(),
+    channelReference: text("channel_reference"),
     holdExpiresAt: at("hold_expires_at"),
     createdAt: at("created_at").notNull().defaultNow(),
     confirmedAt: at("confirmed_at"),
@@ -280,6 +285,50 @@ export const sales = pgTable(
   (t) => [index("sales_day").on(t.day), check("sales_amount", sql`${t.amountPaise} > 0`)],
 ).enableRLS();
 
+/** Bookings on travel sites, as the channel manager last described them. src/lib/channels.ts turns each into a booking here. */
+export const channelBookings = pgTable("channel_bookings", {
+  /** The channel manager's own number. */
+  id: bigint({ mode: "number" }).primaryKey(),
+  channel: text().notNull(),
+  reference: text().notNull().default(""),
+  cancelled: boolean().notNull(),
+  channelRoomId: integer("channel_room_id").notNull(),
+  rooms: integer().notNull(),
+  checkIn: date("check_in").notNull(),
+  checkOut: date("check_out").notNull(),
+  guests: integer().notNull(),
+  guestName: text("guest_name").notNull(),
+  phone: text(),
+  notes: text(),
+  totalPaise: integer("total_paise").notNull(),
+  bookingId: uuid("booking_id").unique().references(() => bookings.id),
+  /** Whether the booking here says the same as this row. */
+  settled: boolean().notNull().default(false),
+  /** Why it couldn't be, for staff to sort out. */
+  problem: text(),
+}).enableRLS();
+
+/** What keeps travel sites from selling a room that is taken here: one entry at the channel manager for each. */
+export const channelBlocks = pgTable("channel_blocks", {
+  id: bigint({ mode: "number" }).primaryKey(),
+  /** The row in booked_rooms it stands for. */
+  lineId: uuid("line_id").notNull().unique().references(() => bookedRooms.id),
+  channelRoomId: integer("channel_room_id").notNull(),
+  checkIn: date("check_in").notNull(),
+  checkOut: date("check_out").notNull(),
+}).enableRLS();
+
+/** How the last exchange with the channel manager went. Always exactly one row. */
+export const channelSync = pgTable("channel_sync", {
+  id: integer().primaryKey().default(1),
+  startedAt: at("started_at"),
+  /** Until then nobody else may start one. */
+  busyUntil: at("busy_until"),
+  /** The start of the last one that worked. */
+  workedAt: at("worked_at"),
+  error: text(),
+}, (t) => [check("channel_sync_one", sql`${t.id} = 1`)]).enableRLS();
+
 /** Who changed what. The site only ever adds to this. */
 export const auditLog = pgTable(
   "audit_log",
@@ -307,6 +356,7 @@ export type Room = typeof rooms.$inferSelect;
 export type Extras = typeof extras.$inferSelect;
 export type Coupon = typeof coupons.$inferSelect;
 export type Booking = typeof bookings.$inferSelect;
+export type ChannelBooking = typeof channelBookings.$inferSelect;
 export type BookedRoom = typeof bookedRooms.$inferSelect;
 export type Customer = typeof customers.$inferSelect;
 export type Payment = typeof payments.$inferSelect;

@@ -39,8 +39,8 @@ export default async function RoomPage({ params, searchParams }: PageProps<"/roo
 
   return (
     <Page>
-      {type.photos.length > 0 && <div className="bg-shade"><div className="mx-auto max-w-[90rem]">
-        <PhotoSlider photos={type.photos} name={type.name} first sizes="(min-width: 1440px) 1440px, 100vw" className="h-[min(70dvh,20rem)] sm:h-[min(70dvh,38rem)]" />
+      {type.photos.length > 0 && <div className="shell pt-5 md:pt-8"><div className="overflow-hidden rounded-2xl bg-shade">
+        <PhotoSlider photos={type.photos} name={type.name} first sizes="(min-width: 1230px) 1184px, 100vw" className="h-[min(70dvh,20rem)] sm:h-[min(70dvh,38rem)]" />
       </div></div>}
       <div className="shell grid gap-12 py-12 md:grid-cols-[1.2fr_1fr] md:gap-16">
         <div>

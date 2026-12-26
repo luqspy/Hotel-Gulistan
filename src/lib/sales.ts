@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, lte, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import type { Db } from "@/db";
 import { bookings, sales } from "@/db/schema";
 
@@ -46,4 +46,4 @@ export const listSales = (db: Db, from: string, to: string) =>
 /** Bookings staff added without a price, so their nights are missing from the figures. */
 export const unpriced = (db: Db, from: string, to: string) =>
   db.select({ id: bookings.id, guestName: bookings.guestName, checkIn: bookings.checkIn }).from(bookings)
-    .where(and(eq(bookings.status, "confirmed"), eq(bookings.source, "staff"), eq(bookings.totalPaise, 0), lte(bookings.checkIn, to), sql`${bookings.checkOut} > ${from}`)).orderBy(asc(bookings.checkIn)).limit(50);
+    .where(and(eq(bookings.status, "confirmed"), inArray(bookings.source, ["staff", "channel"]), eq(bookings.totalPaise, 0), lte(bookings.checkIn, to), sql`${bookings.checkOut} > ${from}`)).orderBy(asc(bookings.checkIn)).limit(50);

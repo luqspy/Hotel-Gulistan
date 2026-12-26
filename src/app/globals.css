@@ -16,6 +16,11 @@
   --color-rust-deep: #8a3612; /* buttons under the pointer: dark enough that the light never hides the words */
   --color-danger: #a3281f;
   --color-leaf: #2b6143;
+  /* Soft corners: lg for small things inside cards, xl for cards, 2xl for photos on the page. */
+  --shadow-soft: 0 1px 2px rgb(60 45 25 / 0.04), 0 10px 28px -14px rgb(60 45 25 / 0.16);
+  --radius-lg: 0.9rem;
+  --radius-xl: 1.5rem;
+  --radius-2xl: 2rem;
   --font-sans: var(--font-body), system-ui, sans-serif;
   --font-display: var(--font-heading), Georgia, serif;
 }
@@ -41,7 +46,7 @@
 @utility btn-base {
   position: relative; isolation: isolate;
   display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
-  min-height: 3rem; padding: 0.6rem 1.5rem; border-radius: 0.6rem; font-weight: 600; text-align: center;
+  min-height: 3rem; padding: 0.6rem 1.6rem; border-radius: 1.1rem; font-weight: 600; text-align: center;
   transition: background-color 300ms, color 300ms, scale 150ms;
   &::before {
     content: ""; position: absolute; z-index: -1; inset: 0; border-radius: inherit; pointer-events: none; opacity: var(--lit, 0);
@@ -49,7 +54,7 @@
   }
   /* The rim: a band just outside the button. The mask cuts out its middle. */
   &::after {
-    content: ""; position: absolute; inset: -4px; padding: 4px; border-radius: calc(0.6rem + 4px); pointer-events: none;
+    content: ""; position: absolute; inset: -4px; padding: 4px; border-radius: calc(1.1rem + 4px); pointer-events: none;
     background:
       conic-gradient(from var(--la, 0deg), transparent, rgb(var(--shine) / var(--edge, 0)) var(--lw, 30deg), transparent calc(var(--lw, 30deg) * 2)),
       linear-gradient(rgb(var(--rim) / 0.45), rgb(var(--rim) / 0.2));
@@ -74,12 +79,12 @@
 @utility tap { display: inline-flex; align-items: center; min-height: 2.75rem; &:hover { text-decoration: underline; text-underline-offset: 0.3em; } }
 
 @utility field {
-  width: 100%; min-height: 3rem; padding: 0.6rem 0.8rem; border-radius: 0.5rem;
-  border: 1.5px solid #857c6d; background: var(--color-white); color: var(--color-ink);
+  width: 100%; min-height: 3rem; padding: 0.6rem 0.95rem; border-radius: var(--radius-lg);
+  border: 1.5px solid #8f8677; background: var(--color-white); color: var(--color-ink);
 }
 
 /* A white card on the ivory page. */
-@utility panel { background: var(--color-white); border: 1px solid var(--color-line); border-radius: 0.75rem; padding: 1.25rem; @media (min-width: 40rem) { padding: 1.75rem; } }
+@utility panel { background: var(--color-white); border: 1px solid var(--color-line); border-radius: var(--radius-xl); box-shadow: var(--shadow-soft); padding: 1.25rem; @media (min-width: 40rem) { padding: 1.75rem; } }
 /* Tick boxes and round buttons in the site's own colour. */
 @layer base { input[type="checkbox"], input[type="radio"] { accent-color: var(--color-rust); } }
 

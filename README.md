@@ -111,7 +111,14 @@ Anything added later, such as visitor statistics, must be added there too.
   handed back by staff and marked as done.
 - A room closed for repairs is a booking row with source `closure`, so the same no-overlap rule protects it. Closures
   are left out of lists, counts, charts and Excel.
-- Phone, walk-in and travel-site bookings must be added at `/staff/new`, or the website may sell the same room.
+- Phone and walk-in bookings must be added at `/staff/new`, or the website may sell the same room. So must bookings from
+  travel sites that aren't connected.
+- Booking.com, Agoda and Goibibo don't connect to a single hotel, so the site connects to Beds24, a paid channel manager
+  that does. `src/lib/channels.ts` brings their bookings in, where each takes a numbered room, and closes a room there for
+  every room taken here, without guest details. It runs after each change here, when Beds24 calls `/api/channels/sync`,
+  and every ten minutes (`vercel.json`). Two guests booking the last room in the same minute can still clash; staff then
+  get an email and see it at `/staff/channels`. That page also lists the steps to connect.
+  Without `BEDS24_REFRESH_TOKEN` all of this is off.
 - Guests sign in at `/account` with an eight-digit code sent to the email they booked with. The code works only
   in the browser that asked for it, and only for someone with a booking that was paid or confirmed. A booking opens only
   for that guest, or in the browser that made it for 7 days. Knowing its address isn't enough.
@@ -133,6 +140,7 @@ Anything added later, such as visitor statistics, must be added there too.
 - `src/lib/hotel.ts`: phone numbers, address, hold time
 - `/staff/rooms`: room types, rooms, photos, and the prices of rooms, the dining hall and extra bedding
 - `/staff/sales`: sales of the day, month and year, the tax inside them, a tax calculator, and sales made outside bookings
+- `/staff/channels`: the connection to travel sites, matching rooms, and bookings that found no room
 - `src/lib/pricing.ts`: the 30% rule and discounts
 - `src/lib/bookings.ts`: availability, holds, confirmation, cancellation
 - `src/lib/staff.ts`: staff roles, passwords, sessions and the change record

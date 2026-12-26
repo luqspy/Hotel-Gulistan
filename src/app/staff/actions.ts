@@ -7,6 +7,8 @@ import { z } from "zod";
 import { getDb, type Db } from "@/db";
 import { bookedRooms, bookings, coupons, emails, extras, payments, photos, rooms, roomTypes, sales, type Coupon, type Staff } from "@/db/schema";
 import { BookingError, cancelBooking, claimRefund, createClosure, createStaffBooking, editBooking, finishRefund, linesFor, moveRoom, recordDeskPayment, settleDeskRefund, voidDeskPayment } from "@/lib/bookings";
+import { ChannelError, makeKey, readRoomTypes } from "@/lib/beds24";
+import { syncChannels, syncSoon } from "@/lib/channels";
 import { addDays, formatDate, isDate, stayProblem, today } from "@/lib/dates";
 import { deliver } from "@/lib/email";
 import { rupees } from "@/lib/format";
@@ -33,6 +35,7 @@ async function attempt(work: () => Promise<FormState>): Promise<FormState> {
     if (!(error instanceof BookingError)) throw error;
     return { error: error.message };
   } finally {
+    syncSoon();
     refresh();
   }
 }
@@ -332,7 +335,7 @@ export async function removeType(_: FormState, form: FormData): Promise<FormStat
       if (!type || type.removed) throw new BookingError(missing.error);
       const [left] = await tx.select({ n: count() }).from(rooms).where(and(eq(rooms.typeId, type.id), eq(rooms.removed, false)));
       if (left.n) throw new BookingError("Remove its rooms, or move them to another type, first.");
-      await tx.update(roomTypes).set({ removed: true, active: false }).where(eq(roomTypes.id, type.id)); // Old bookings still show its name.
+      await tx.update(roomTypes).set({ removed: true, active: false, channelRoomId: null }).where(eq(roomTypes.id, type.id)); // Old bookings still show its name.
       await record(tx, person, `Removed room type ${type.name}`);
     });
     return { done: "Removed." };
@@ -374,6 +377,7 @@ export async function saveRoom(_: FormState, form: FormData): Promise<FormState>
     if (error instanceof BookingError) return { error: error.message };
     throw error;
   }
+  syncSoon();
   refreshSite();
   return { done: id.success ? "Saved." : `Room ${values.number} added.` };
 }
@@ -465,6 +469,56 @@ export async function removeSale(_: FormState, form: FormData): Promise<FormStat
     });
     return { done: "Removed." };
   });
+}
+
+/** Swaps Beds24's one-day code for the lasting key, and shows it once. It belongs in the host's settings, so it isn't saved here. */
+export async function connectChannels(_: FormState, form: FormData): Promise<FormState> {
+  const person = await requireStaff("owner");
+  const code = z.string().trim().min(10).max(2000).safeParse(form.get("code"));
+  if (!code.success) return { error: "Paste the whole code from Beds24." };
+  try {
+    const key = await makeKey(code.data);
+    await record(await getDb(), person, "Made a key for Beds24");
+    return { done: `In Vercel, add BEDS24_REFRESH_TOKEN with the value below, then redeploy. It is shown only once, so don't share it. ${key}` };
+  } catch (error) {
+    if (error instanceof ChannelError) return { error: error.message };
+    throw error;
+  }
+}
+
+/** Says which Beds24 room each of our types is. */
+export async function matchTypes(_: FormState, form: FormData): Promise<FormState> {
+  const person = await requireStaff("manager");
+  const db = await getDb();
+  try {
+    const theirs = new Map((await readRoomTypes()).map((r) => [r.id, r]));
+    const types = await db.select().from(roomTypes).where(and(eq(roomTypes.hall, false), eq(roomTypes.removed, false)));
+    const picked = types.map((type) => ({ type, to: Number(form.get(type.id)) || null }));
+    const used = picked.flatMap((p) => p.to ?? []);
+    if (used.some((id) => !theirs.has(id))) return { error: "One of those rooms isn't at Beds24 any more. Reload the page." };
+    if (new Set(used).size !== used.length) return { error: "Match each Beds24 room to only one type here." };
+    await db.transaction(async (tx) => {
+      await tx.update(roomTypes).set({ channelRoomId: null }); // Two types may be swapping.
+      for (const { type, to } of picked) if (to) await tx.update(roomTypes).set({ channelRoomId: to }).where(eq(roomTypes.id, type.id));
+      const name = (id: number | null) => (id ? theirs.get(id)?.name ?? id : null);
+      const detail = changes(picked.map(({ type, to }) => [type.name, name(type.channelRoomId), name(to)]));
+      if (detail) await record(tx, person, "Matched rooms with travel sites", detail);
+    });
+  } catch (error) {
+    if (error instanceof ChannelError) return { error: error.message };
+    throw error;
+  }
+  syncSoon();
+  refresh();
+  return { done: "Saved." };
+}
+
+export async function syncNow(): Promise<FormState> {
+  await requireStaff();
+  const result = await syncChannels(await getDb());
+  refresh();
+  if (result === "failed") return { error: "That didn't work. The reason is above." };
+  return { done: result === "busy" ? "It is already running, or has just finished." : "Up to date." };
 }
 
 const MAX_PHOTOS = 12;

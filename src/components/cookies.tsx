@@ -39,7 +39,7 @@ function Panel({ consent, asked }: { consent: Consent; asked: boolean }) {
   useEffect(() => { if (custom) heading.current?.focus(); }, [custom]);
 
   return (
-    <section aria-labelledby="cookies-title" className="on-dark cookies fixed inset-x-0 bottom-0 z-30 max-h-[80dvh] overflow-y-auto border-t border-white/15 bg-ink text-ivory">
+    <section aria-labelledby="cookies-title" className="on-dark cookies fixed inset-x-0 bottom-0 z-30 max-h-[80dvh] overflow-y-auto rounded-t-2xl border-t border-white/15 bg-ink text-ivory">
       <div className="shell grid items-center gap-x-12 gap-y-4 py-5 lg:grid-cols-[1fr_auto]">
         <div className="max-w-2xl">
           <h2 ref={heading} tabIndex={-1} id="cookies-title" className="text-2xl outline-none">{custom ? "Cookie settings" : "Cookies"}</h2>

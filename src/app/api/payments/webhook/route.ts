@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { payments } from "@/db/schema";
 import { confirmPayment, finishRefund, noteFailure } from "@/lib/bookings";
+import { syncSoon } from "@/lib/channels";
 import { deliver } from "@/lib/email";
 import { webhookSignatureValid } from "@/lib/payments";
 import { refundOf } from "@/lib/refunds";
@@ -47,6 +48,7 @@ export async function POST(request: Request) {
     return ignored();
   }
   await confirmPayment(db, paid.order_id, paid.id);
+  syncSoon();
   await deliver(db, expected.bookingId);
   return Response.json({ ok: true });
 }

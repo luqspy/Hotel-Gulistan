@@ -123,7 +123,7 @@ export type WebBooking = Stay & Guest & { rooms: Choice[]; email: string; plan: 
 /** Staff pick the rooms themselves. Without a total, the money is handled elsewhere. */
 export type StaffBooking = Stay & Guest & { roomIds: string[]; guests: number; bedding?: boolean; hallDay?: string; totalPaise?: number };
 
-const TAKEN = "Those rooms were just taken for these dates. Please choose other dates or another room.";
+export const TAKEN = "Those rooms were just taken for these dates. Please choose other dates or another room.";
 
 /** Turns the database's own refusal of a double booking into a normal message. */
 async function refusingOverlap<T>(work: Promise<T>) {
@@ -218,6 +218,50 @@ function insertConfirmed(db: Db, input: StaffBooking, source: "staff" | "closure
       }).returning();
       await fillRooms(tx, booking, claimed.map((r) => ({ roomId: r.id, typeId: r.typeId, bedding: bedding && !r.hall, ...r.dates })));
       return booking;
+    }),
+  );
+}
+
+export type ChannelStay = Stay & { typeId: string; rooms: number; guestName: string; guests: number; phone: string | null; notes: string | null; totalPaise: number };
+
+/** A booking made on a travel site. It gets free rooms of its type, or is refused if there aren't enough. No emails: the travel site writes to the guest. */
+export function createChannelBooking(db: Db, input: ChannelStay & { channel: string; channelReference: string }, now = new Date()) {
+  const { typeId, rooms: many, totalPaise, ...details } = input;
+  return refusingOverlap(
+    db.transaction(async (tx) => {
+      const picked = await pickRooms(tx, Array.from({ length: many }, () => ({ typeId })), input, now);
+      if (!picked) throw new BookingError(TAKEN);
+      const [booking] = await tx.insert(bookings).values({
+        ...details, plan: "full", subtotalPaise: totalPaise, totalPaise, status: "confirmed", source: "channel", confirmedAt: now,
+        token: randomBytes(24).toString("base64url"), reference: newReference(),
+      }).returning();
+      await fillRooms(tx, booking, picked.map((r) => ({ roomId: r.id, typeId, checkIn: input.checkIn, checkOut: input.checkOut })));
+      return booking;
+    }),
+  );
+}
+
+/** The guest or the travel site changed the booking. The guest keeps the same room if it is free on the new dates. */
+export function changeChannelBooking(db: Db, id: string, input: ChannelStay, now = new Date()) {
+  const { typeId, rooms: many, totalPaise, guestName, guests, phone, checkIn, checkOut } = input;
+  const details = { guestName, guests, phone, checkIn, checkOut }; // Not the notes: staff may have added their own.
+  return refusingOverlap(
+    db.transaction(async (tx) => {
+      const lines = await tx.select().from(bookedRooms).where(eq(bookedRooms.bookingId, id)).orderBy(asc(bookedRooms.id));
+      const moves = lines.length !== many || lines.some((l) => l.typeId !== typeId || l.checkIn !== input.checkIn || l.checkOut !== input.checkOut);
+      const change = { ...details, subtotalPaise: totalPaise, totalPaise };
+      if (!moves) return void (await tx.update(bookings).set(change).where(eq(bookings.id, id)));
+      if (lines.length !== many) throw new BookingError("The number of rooms changed. Cancel this booking here and add the new one by hand.");
+      // Staff may have moved the guest to a room of another type. It stays theirs unless the type they booked changed.
+      await lockRooms(tx, or(eq(rooms.typeId, typeId), inArray(rooms.id, lines.map((l) => l.roomId))), now, id);
+      const list = await taken(tx, input, now, id);
+      const same = lines.every((l) => l.typeId === typeId && isFree(list, l.roomId, input));
+      const ids = same ? lines.map((l) => l.roomId) : (await pickRooms(tx, lines.map(() => ({ typeId })), input, now, { bookingId: id, keep: lines.map((l) => l.roomId) }))?.map((r) => r.id);
+      if (!ids) throw new BookingError(TAKEN);
+      // Cancelled for a moment, so that neither the old dates nor the old rooms get in the way of the new ones.
+      await tx.update(bookings).set({ status: "cancelled" }).where(eq(bookings.id, id));
+      for (const [i, line] of lines.entries()) await tx.update(bookedRooms).set({ roomId: ids[i], typeId }).where(eq(bookedRooms.id, line.id));
+      await tx.update(bookings).set({ ...change, status: "confirmed" }).where(eq(bookings.id, id));
     }),
   );
 }

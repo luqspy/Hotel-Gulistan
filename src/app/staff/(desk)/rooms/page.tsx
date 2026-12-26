@@ -48,7 +48,7 @@ function Photos({ type, photos }: { type: RoomType; photos: Photo[] }) {
       <ul className="mt-4 grid grid-cols-2 gap-5 sm:grid-cols-3 lg:grid-cols-5">
         {photos.map((p, i) => (
           <li key={p.id}>
-            <Image src={`/photos/${p.id}`} alt={p.alt} width={p.width} height={p.height} sizes="14rem" className="aspect-[4/3] w-full object-cover" />
+            <Image src={`/photos/${p.id}`} alt={p.alt} width={p.width} height={p.height} sizes="14rem" className="aspect-[4/3] w-full rounded-lg object-cover" />
             {i > 0 && <ActionForm action={changePhoto} plain submit="Make main photo"><Id value={p.id} /><input type="hidden" name="do" value="first" /></ActionForm>}
             <ActionForm action={changePhoto} plain submit="Delete" confirm="Delete this photo? This can't be undone."><Id value={p.id} /><input type="hidden" name="do" value="delete" /></ActionForm>
           </li>

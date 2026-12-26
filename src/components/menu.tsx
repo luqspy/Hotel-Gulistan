@@ -26,7 +26,7 @@ export function Menu() {
       <button ref={button} className="tap px-5 font-semibold" aria-expanded={open} aria-controls="menu" onClick={() => setOpen(!open)}>
         {open ? "Close" : "Menu"}
       </button>
-      <nav id="menu" aria-label="Main" hidden={!open} className="absolute inset-x-0 top-full max-h-[calc(100dvh-4.5rem)] overflow-y-auto on-dark bg-ink px-5 py-6 text-ivory">
+      <nav id="menu" aria-label="Main" hidden={!open} className="absolute inset-x-0 top-full max-h-[calc(100dvh-4.5rem)] overflow-y-auto rounded-b-xl on-dark bg-ink px-5 py-6 text-ivory">
         <ul>
           {links.map((l) => (
             <li key={l.href}>{l.href.includes("#")

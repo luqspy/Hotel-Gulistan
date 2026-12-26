@@ -64,6 +64,13 @@
       "when": 1798291529000,
       "tag": "0008_hall_and_sales",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798297447949,
+      "tag": "0009_channels",
+      "breakpoints": true
     }
   ]
 }

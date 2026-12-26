@@ -60,7 +60,12 @@ const types: Setup[] = [
   {
     slug: "dining-hall", name: "Dining Hall", pricePaise: 1200_00, adults: 1, children: 0, bedding: false, hall: true, beds: "", facilities: [],
     description: "The whole hall for your group, for one day. Only one booking a day, so nobody shares it with you.",
-    rooms: ["HALL"], photos: [],
+    rooms: ["HALL"],
+    photos: [
+      ["hall", "Long wood-panelled hall with a patterned wooden ceiling, red and cream carpets and garden windows"],
+      ["hall_k", "The kitchen, with fitted wooden cupboards, a black counter, a sink and a gas hob"],
+      ["hall_k2", "The kitchen from the other side, with a fridge, a row of windows and a carpeted floor"],
+    ],
   },
 ];
 

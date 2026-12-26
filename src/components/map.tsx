@@ -30,7 +30,7 @@ function loadMaps() {
 
 function pin() {
   const el = document.createElement("div");
-  el.className = "border-2 border-gold bg-ink px-4 py-2 font-display text-xl text-ivory";
+  el.className = "rounded-lg border-2 border-gold bg-ink px-4 py-2 font-display text-xl text-ivory";
   el.textContent = hotel.name;
   return el;
 }
@@ -65,12 +65,12 @@ export function HotelMap() {
   if (!KEY) return null;
   if (!allowed) {
     return (
-      <div className="grid h-[26rem] place-content-center justify-items-center gap-5 bg-sand px-5 text-center text-ink md:h-[34rem]">
+      <div className="shell grid h-[26rem] place-content-center justify-items-center gap-5 rounded-2xl bg-sand px-5 text-center text-ink md:h-[34rem]">
         <p className="max-w-md">The map comes from Google, which receives your internet address and may set cookies.</p>
         <button type="button" className="btn" onClick={() => allow("map")}>Show the map</button>
       </div>
     );
   }
   if (failed) return <p className="shell py-10">The map didn&apos;t load. <a className="link" href={hotel.maps}>Open it in Google Maps</a></p>;
-  return <div ref={box} role="region" aria-label={`Map showing ${hotel.name}`} className="h-[26rem] bg-sand text-ink md:h-[34rem]" />;
+  return <div ref={box} role="region" aria-label={`Map showing ${hotel.name}`} className="shell h-[26rem] overflow-hidden rounded-2xl bg-sand text-ink md:h-[34rem]" />;
 }
