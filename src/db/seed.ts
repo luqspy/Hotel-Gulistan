@@ -17,6 +17,7 @@ export async function seedSamples(db: Db) {
       slug: "sample-standard", name: "Sample Standard", pricePaise: 180000, adults: 2, children: 1, sort: 3, beds: "One double bed",
       description: "The simple, good-value choice when you plan to be out all day.", facilities: ["Ground floor", "Attached bathroom"],
     },
+    { slug: "sample-hall", name: "Sample Dining Hall", pricePaise: 120000, adults: 1, hall: true, sort: 4, description: "The whole hall for your group.", facilities: [] },
   ]).returning();
   await db.insert(rooms).values(types.map((t, i) => ({ number: `S${i + 1}`, typeId: t.id, sort: i + 1 })));
 }

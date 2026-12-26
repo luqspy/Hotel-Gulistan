@@ -7,7 +7,7 @@ import { localMode, siteUrl } from "./env";
 import { plural, rupees } from "./format";
 import { brand, hotel } from "./hotel";
 import { refundOf } from "./refunds";
-import { roomDetails, roomNames, type RoomLine } from "./rooms";
+import { placesIn, roomDetails, roomLabel, roomNames, type RoomLine } from "./rooms";
 import { confirmationPdf, receiptPdf, receivedPayments } from "./pdf";
 
 type Kind = "confirmed" | "balance" | "refund_due" | "cancelled" | "refunded";
@@ -25,13 +25,13 @@ function guestMessage(d: Details, kind: Kind, payment?: Payment): Message {
   const { booking: b } = d;
   const amount = payment ? rupees(payment.amountPaise) : "";
   const balance = balanceOf(d);
-  const room = d.rooms.length > 1 ? "rooms" : "room";
+  const { what, are } = placesIn(d.rooms);
   switch (kind) {
     case "confirmed":
       return {
-        subject: balance ? `Your ${room} ${d.rooms.length > 1 ? "are" : "is"} reserved: ${b.reference}` : `Your stay is booked: ${b.reference}`,
-        heading: balance ? `Your ${room} ${d.rooms.length > 1 ? "are" : "is"} reserved` : "Your stay is booked",
-        intro: `Thank you, ${b.guestName}. We have your ${balance ? `advance of ${amount}` : "payment"} and the ${room} ${d.rooms.length > 1 ? "are" : "is"} yours. ${balance ? `You can pay the remaining ${rupees(balance)} online from your booking page, or in cash on the day you arrive. ` : ""}Your confirmation and receipt are attached. Please arrive before ${hotel.latestArrival} and check out by ${hotel.checkOutBy}.`,
+        subject: balance ? `Your ${what} ${are} reserved: ${b.reference}` : `Your stay is booked: ${b.reference}`,
+        heading: balance ? `Your ${what} ${are} reserved` : "Your stay is booked",
+        intro: `Thank you, ${b.guestName}. We have your ${balance ? `advance of ${amount}` : "payment"} and the ${what} ${are} yours. ${balance ? `You can pay the remaining ${rupees(balance)} online from your booking page, or in cash on the day you arrive. ` : ""}Your confirmation and receipt are attached. Please arrive before ${hotel.latestArrival} and check out by ${hotel.checkOutBy}.`,
       };
     case "balance":
       return { subject: `Your stay is fully paid: ${b.reference}`, heading: "Your stay is fully paid", intro: `Thank you, ${b.guestName}. We have your ${amount}, and there is nothing left to pay for the stay. Your updated confirmation and receipt are attached.` };
@@ -71,10 +71,10 @@ function render(d: Details, kind: Kind, m: Message, link: { label: string; url: 
     ["Booking reference", b.reference],
     ["Guest", b.guestName],
     // Only staff see the numbers on the doors.
-    ...rooms.map((r, i): [string, string] => [rooms.length > 1 ? `Room ${i + 1}` : "Room", [forStaff ? `${r.number} ${r.name}` : r.name, roomDetails(r)].filter(Boolean).join(", ")]),
+    ...rooms.map((r, i): [string, string] => [r.hall ? "Hall" : rooms.filter((x) => !x.hall).length > 1 ? `Room ${i + 1}` : "Room", [forStaff ? roomLabel(r) : r.name, roomDetails(r)].filter(Boolean).join(", ")]),
     ["Check-in", formatDate(b.checkIn)],
     ["Check-out", `${formatDate(b.checkOut)} (${plural(nightsBetween(b.checkIn, b.checkOut), "night")})`],
-    ["Guests", String(b.guests)],
+    ...(b.guests ? [["Guests", String(b.guests)] as [string, string]] : []),
     ...(b.discountPaise ? [[`Coupon ${b.couponCode}`, `−${rupees(b.discountPaise)}`] as [string, string]] : []),
     ["Total", `${rupees(b.totalPaise)}, taxes included`],
     ...(b.status === "confirmed" ? [["Paid", rupees(d.paidPaise)] as [string, string]] : []),

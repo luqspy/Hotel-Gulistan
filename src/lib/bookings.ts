@@ -2,8 +2,8 @@ import { randomBytes, randomInt } from "node:crypto";
 import { and, asc, count, desc, eq, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
 import type { Db } from "@/db";
 import { bookedRooms, bookings, coupons, customers, payments, rooms, roomTypes, type Booking, type Coupon, type Extras, type Payment, type Room, type RoomType } from "@/db/schema";
-import { active, busyRooms, getExtras } from "./catalogue";
-import { addDays, today } from "./dates";
+import { active, getExtras, isFree, taken } from "./catalogue";
+import { addDays, oneDay, today } from "./dates";
 import { queueEmails } from "./email";
 import { HOLD_MINUTES, MAX_ROOMS, NEXT_STAY } from "./hotel";
 import { rupees } from "./format";
@@ -32,17 +32,21 @@ async function lockRooms(tx: Tx, which: ReturnType<typeof or>, now: Date, ignore
   return locked;
 }
 
+type Wanted = { typeId: string; day?: string };
+/** A hall is taken for its own day only, and a room for the whole stay. */
+const datesOf = (line: { day?: string }, stay: Stay): Stay => (line.day ? oneDay(line.day) : { checkIn: stay.checkIn, checkOut: stay.checkOut });
+
 /** A free room for each type asked for, in the same order, or null if there aren't enough. `keep` are the first ones to try. */
-async function pickRooms(tx: Tx, typeIds: string[], stay: Stay, now: Date, own?: { bookingId: string; keep: string[] }) {
-  const locked = await lockRooms(tx, inArray(rooms.typeId, typeIds), now, own?.bookingId);
-  const busy = await busyRooms(tx, stay, now, own?.bookingId);
+async function pickRooms(tx: Tx, wanted: Wanted[], stay: Stay, now: Date, own?: { bookingId: string; keep: string[] }) {
+  const locked = await lockRooms(tx, inArray(rooms.typeId, wanted.map((w) => w.typeId)), now, own?.bookingId);
+  const list = await taken(tx, stay, now, own?.bookingId);
   const kept = (r: Room) => (own?.keep.includes(r.id) ? 0 : 1);
-  const free = locked.filter((r) => r.active && !r.removed && !busy.has(r.id)).sort((a, b) => kept(a) - kept(b) || bySort(a, b));
+  const spare = locked.filter((r) => r.active && !r.removed).sort((a, b) => kept(a) - kept(b) || bySort(a, b));
   const picked: Room[] = [];
-  for (const typeId of typeIds) {
-    const at = free.findIndex((r) => r.typeId === typeId);
+  for (const want of wanted) {
+    const at = spare.findIndex((r) => r.typeId === want.typeId && isFree(list, r.id, datesOf(want, stay)));
     if (at < 0) return null;
-    picked.push(...free.splice(at, 1));
+    picked.push(...spare.splice(at, 1));
   }
   return picked;
 }
@@ -80,22 +84,27 @@ const cleanCode = (code: string) => code.trim().toUpperCase();
 const NO_ROOMS = "Choose at least one room.";
 
 /** The types and today's prices for what a guest picked. Refuses anything the website doesn't offer. */
-async function offers(tx: Tx, choices: Choice[]) {
+async function offers(tx: Tx, choices: Choice[], stay: Stay) {
   if (!choices.length) throw new BookingError(NO_ROOMS);
-  if (choices.length > MAX_ROOMS) throw new BookingError(`You can book up to ${MAX_ROOMS} rooms online. For more, please call reception.`);
   const [types, extras] = await Promise.all([tx.select().from(roomTypes).where(inArray(roomTypes.id, choices.map((c) => c.typeId))), getExtras(tx)]);
-  return choices.map((choice) => {
-    const type = types.find((t) => t.id === choice.typeId);
+  const lines = choices.map((asked) => {
+    const type = types.find((t) => t.id === asked.typeId);
     if (!type?.active || type.removed) throw new BookingError("One of those rooms can't be booked online right now. Please choose again.");
+    const choice = type.hall ? { ...asked, adults: 0, children: 0 } : { ...asked, day: undefined };
+    if (type.hall && !(choice.day && choice.day >= stay.checkIn && choice.day < stay.checkOut)) throw new BookingError(`Choose a day during your stay for the ${type.name}.`);
     const problem = peopleProblem(type, choice);
     if (problem) throw new BookingError(problem);
     return { type, choice, prices: nightly(type, choice, extras) };
   });
+  // A hall comes on top, so a full group can still have one.
+  if (lines.filter((l) => !l.type.hall).length > MAX_ROOMS) throw new BookingError(`You can book up to ${MAX_ROOMS} rooms online. For more, please call reception.`);
+  if (lines.filter((l) => l.type.hall).length > 1) throw new BookingError("One booking can have the hall for one day. For more days, please call reception.");
+  return lines;
 }
 
 /** Checks a coupon against a stay, for showing before booking. Booking works it out again. */
 export async function quote(db: Tx, choices: Choice[], stay: Stay, code: string, now = new Date()) {
-  const lines = (await offers(db, choices)).map((o) => o.prices);
+  const lines = (await offers(db, choices, stay)).map((o) => o.prices);
   const [coupon] = await db.select().from(coupons).where(eq(coupons.code, cleanCode(code)));
   const problem = couponProblem(coupon, priceStay(lines, stay).subtotalPaise, now) ?? (await limitProblem(db, coupon, {}, now));
   if (problem) throw new BookingError(problem);
@@ -112,7 +121,7 @@ type Guest = { guestName: string; email?: string; phone?: string; notes?: string
 /** expectedPaise is the total the guest was shown. It is only compared, never used as the price. */
 export type WebBooking = Stay & Guest & { rooms: Choice[]; email: string; plan: Plan; couponCode?: string; expectedPaise: number };
 /** Staff pick the rooms themselves. Without a total, the money is handled elsewhere. */
-export type StaffBooking = Stay & Guest & { roomIds: string[]; guests: number; dining?: boolean; bedding?: boolean; totalPaise?: number };
+export type StaffBooking = Stay & Guest & { roomIds: string[]; guests: number; bedding?: boolean; hallDay?: string; totalPaise?: number };
 
 const TAKEN = "Those rooms were just taken for these dates. Please choose other dates or another room.";
 
@@ -130,11 +139,13 @@ async function refusingOverlap<T>(work: Promise<T>) {
 
 /** Holds the rooms for a short time while the guest pays. `holds` are the bookings already made in this browser. */
 export function createWebBooking(db: Db, input: WebBooking, now = new Date(), holds: string[] = []) {
-  const { plan, couponCode, expectedPaise, rooms: choices, ...details } = input;
+  const { plan, couponCode, expectedPaise, rooms: choices, checkIn, checkOut, ...details } = input;
   return refusingOverlap(
     db.transaction(async (tx) => {
-      const lines = await offers(tx, choices);
-      const picked = await pickRooms(tx, choices.map((c) => c.typeId), input, now);
+      const lines = await offers(tx, choices, { checkIn, checkOut });
+      // Without a room there is no stay, only the day of the hall. Cancelling is judged by it too.
+      const stay = lines.every((l) => l.type.hall) ? datesOf(lines[0].choice, input) : { checkIn, checkOut };
+      const picked = await pickRooms(tx, lines.map((l) => l.choice), stay, now);
       if (!picked) throw new BookingError(TAKEN);
 
       const email = input.email.toLowerCase();
@@ -145,16 +156,16 @@ export function createWebBooking(db: Db, input: WebBooking, now = new Date(), ho
       let coupon: Coupon | undefined;
       if (couponCode?.trim()) {
         [coupon] = await tx.select().from(coupons).where(eq(coupons.code, cleanCode(couponCode))).for("update");
-        const problem = couponProblem(coupon, priceStay(prices, input).subtotalPaise, now)
+        const problem = couponProblem(coupon, priceStay(prices, stay).subtotalPaise, now)
           ?? (await limitProblem(tx, coupon, { customerId: customer.id, phone: input.phone, holds }, now));
         if (problem) throw new BookingError(problem);
       }
-      const price = priceStay(prices, input, coupon);
+      const price = priceStay(prices, stay, coupon);
       if (price.totalPaise !== expectedPaise) throw new BookingError("The price has changed since you opened this page. Please reload it to see the new price.");
 
       const [booking] = await tx.insert(bookings).values({
-        ...details, ...price, plan, email,
-        guests: choices.reduce((n, c) => n + c.adults + c.children, 0),
+        ...details, ...stay, ...price, plan, email,
+        guests: lines.reduce((n, { choice: c }) => n + c.adults + c.children, 0),
         customerId: customer.id,
         couponId: coupon?.id,
         couponCode: coupon?.code,
@@ -164,44 +175,48 @@ export function createWebBooking(db: Db, input: WebBooking, now = new Date(), ho
         source: "web",
         holdExpiresAt: new Date(now.getTime() + HOLD_MINUTES * 60_000),
       }).returning();
-      await fillRooms(tx, booking, lines.map((l, i) => ({ ...l.choice, ...l.prices, roomId: picked[i].id })));
+      await fillRooms(tx, booking, lines.map((l, i) => ({ ...l.choice, ...l.prices, ...datesOf(l.choice, stay), roomId: picked[i].id })));
       return booking;
     }),
   );
 }
 
-type Line = Omit<typeof bookedRooms.$inferInsert, "bookingId" | "checkIn" | "checkOut" | "status">;
-const fillRooms = (tx: Tx, { id: bookingId, checkIn, checkOut, status }: Booking, lines: Line[]) =>
-  tx.insert(bookedRooms).values(lines.map((line) => ({ ...line, bookingId, checkIn, checkOut, status })));
+type Line = Omit<typeof bookedRooms.$inferInsert, "bookingId" | "status">;
+const fillRooms = (tx: Tx, { id: bookingId, status }: Booking, lines: Line[]) =>
+  tx.insert(bookedRooms).values(lines.map((line) => ({ ...line, bookingId, status })));
 
 /** Phone, walk-in and travel-site bookings: confirmed at once. */
-export const createStaffBooking = (db: Db, input: StaffBooking, now = new Date()) => insertConfirmed(db, input, "staff", now);
+export const createStaffBooking = (db: Db, input: StaffBooking, now = new Date()) => insertConfirmed(db, { ...input, hallDay: input.hallDay ?? input.checkIn }, "staff", now);
 
 /** Shuts a room for repairs. cancelBooking opens it again. */
 export const createClosure = (db: Db, input: Stay & { roomId: string; reason: string }, now = new Date()) =>
   insertConfirmed(db, { roomIds: [input.roomId], checkIn: input.checkIn, checkOut: input.checkOut, guests: 0, guestName: input.reason }, "closure", now);
 
-/** Rooms chosen by staff, who may use ones that aren't on the website. */
-async function claimRooms(tx: Tx, ids: string[], stay: Stay, now: Date) {
+/** Rooms chosen by staff, who may use ones that aren't on the website. With a `hallDay`, a hall is only taken for that day. */
+async function claimRooms(tx: Tx, ids: string[], stay: Stay, now: Date, hallDay?: string) {
   if (!ids.length) throw new BookingError(NO_ROOMS);
   const locked = await lockRooms(tx, inArray(rooms.id, ids), now);
   if (locked.length !== new Set(ids).size || locked.some((r) => r.removed)) throw new BookingError("That room doesn't exist any more.");
-  const busy = await busyRooms(tx, stay, now);
-  if (locked.some((r) => busy.has(r.id))) throw new BookingError(TAKEN);
-  return locked.sort(bySort);
+  const halls = new Set((await tx.select({ id: roomTypes.id }).from(roomTypes).where(eq(roomTypes.hall, true))).map((t) => t.id));
+  const list = await taken(tx, stay, now);
+  const claimed = locked.sort(bySort).map((r) => ({ ...r, hall: halls.has(r.typeId), dates: datesOf(halls.has(r.typeId) ? { day: hallDay } : {}, stay) }));
+  if (claimed.some((r) => !isFree(list, r.id, r.dates))) throw new BookingError(TAKEN);
+  return claimed;
 }
 
 function insertConfirmed(db: Db, input: StaffBooking, source: "staff" | "closure", now: Date) {
-  const { totalPaise = 0, roomIds, dining = false, bedding = false, ...details } = input;
+  const { totalPaise = 0, roomIds, bedding = false, hallDay, ...details } = input;
+
   return refusingOverlap(
     db.transaction(async (tx) => {
-      const claimed = await claimRooms(tx, roomIds, input, now);
+      const claimed = await claimRooms(tx, roomIds, input, now, hallDay);
+      if (hallDay && (hallDay < input.checkIn || hallDay >= input.checkOut) && claimed.some((r) => r.hall)) throw new BookingError("The day for the hall must be during the stay.");
       const [booking] = await tx.insert(bookings).values({
         ...details, plan: "full", subtotalPaise: totalPaise, totalPaise, status: "confirmed", source, confirmedAt: now,
         token: randomBytes(24).toString("base64url"),
         reference: newReference(),
       }).returning();
-      await fillRooms(tx, booking, claimed.map((r) => ({ roomId: r.id, typeId: r.typeId, dining, bedding })));
+      await fillRooms(tx, booking, claimed.map((r) => ({ roomId: r.id, typeId: r.typeId, bedding: bedding && !r.hall, ...r.dates })));
       return booking;
     }),
   );
@@ -214,6 +229,8 @@ export function moveRoom(db: Db, lineId: string, roomId: string, now = new Date(
       const [line] = await tx.select().from(bookedRooms).where(eq(bookedRooms.id, lineId));
       if (!line) throw new BookingError("Booking not found.");
       const [to] = await claimRooms(tx, [roomId], line, now);
+      const [booked] = await tx.select().from(roomTypes).where(eq(roomTypes.id, line.typeId));
+      if (booked.hall !== to.hall) throw new BookingError("A guest can only move from one room to another room.");
       const [booking] = await tx.select().from(bookings).where(eq(bookings.id, line.bookingId)).for("update");
       if (booking.status !== "confirmed" || booking.source === "closure") throw new BookingError("Only a confirmed booking can be moved.");
       const [from] = await tx.select().from(rooms).where(eq(rooms.id, line.roomId));
@@ -316,7 +333,7 @@ export async function confirmPayment(db: Db, orderId: string, paymentId: string,
       // Late. The offer may have changed, and the rooms may be gone, but another free room of the same type is just as good.
       const types = await tx.select().from(roomTypes).where(inArray(roomTypes.id, typeIds));
       const picked = stillOffered(types, await getExtras(tx), lines, booking, coupon, now) && (await couponLeft())
-        ? await pickRooms(tx, typeIds, booking, now, { bookingId: booking.id, keep: lines.map((l) => l.roomId) }) : null;
+        ? await pickRooms(tx, lines.map((l) => ({ typeId: l.typeId, day: l.hall ? l.checkIn : undefined })), booking, now, { bookingId: booking.id, keep: lines.map((l) => l.roomId) }) : null;
       if (picked) {
         keep = true;
         for (const [i, line] of lines.entries()) if (line.roomId !== picked[i].id) await tx.update(bookedRooms).set({ roomId: picked[i].id }).where(eq(bookedRooms.id, line.id));
@@ -422,7 +439,7 @@ export async function paymentsFor(db: Tx, bookingIds: string[]) {
 /** The rooms in these bookings, in the order the hotel lists them. */
 export async function linesFor(db: Pick<Db, "select">, bookingIds: string[]): Promise<RoomLine[]> {
   if (!bookingIds.length) return [];
-  const rows = await db.select({ line: bookedRooms, number: rooms.number, name: roomTypes.name, slug: roomTypes.slug }).from(bookedRooms)
+  const rows = await db.select({ line: bookedRooms, number: rooms.number, name: roomTypes.name, slug: roomTypes.slug, hall: roomTypes.hall }).from(bookedRooms)
     .innerJoin(rooms, eq(bookedRooms.roomId, rooms.id)).innerJoin(roomTypes, eq(bookedRooms.typeId, roomTypes.id))
     .where(inArray(bookedRooms.bookingId, bookingIds)).orderBy(asc(roomTypes.sort), asc(rooms.sort), asc(rooms.number));
   return rows.map(({ line, ...names }) => ({ ...line, ...names }));

@@ -27,7 +27,7 @@ export default async function Bookings({ searchParams }: PageProps<"/staff/booki
         <h1 className="text-4xl">Bookings</h1>
         <Link className="btn" href="/staff/new">Add a booking</Link>
       </div>
-      <form key={params} className="mt-8 grid items-end gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <form key={params} className="panel mt-8 grid items-end gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <label className="font-semibold sm:col-span-2">Search<input className="field mt-1 font-normal" type="search" name="q" maxLength={100} placeholder="Reference, name, email or phone" defaultValue={filters.q} /></label>
         <BookingFilters filters={filters} rooms={allRooms} />
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2"><button className="btn">Show bookings</button>{params && <Link className="link" href="/staff/bookings">Clear</Link>}</div>
@@ -37,14 +37,14 @@ export default async function Bookings({ searchParams }: PageProps<"/staff/booki
         <p role="status" className="font-semibold">{plural(total, "booking")}</p>
         {can(me, "manager") && total > 0 && <a className="link" href={`/staff/export?${params}`}>Download these as Excel</a>}
       </div>
-      <ul className="mt-3 divide-y divide-line border-y border-line">
+      <ul className="mt-3 divide-y divide-line rounded-xl border border-line bg-white px-5">
         {rows.map(({ booking: b, rooms, state, money, balancePaise }) => (
           <li key={b.id} className="grid gap-x-8 gap-y-1 py-4 md:grid-cols-[1.3fr_1.2fr_1fr]">
             <div className="min-w-0 break-words">
               <Link className="link" href={`/staff/bookings/${b.id}`}>{b.guestName}</Link>
               <p className="text-muted">{b.reference}{b.phone && ` · ${b.phone}`}</p>
             </div>
-            <div><p>{formatDate(b.checkIn)} to {formatDate(b.checkOut)}</p><p className="text-muted">{roomNumbers(rooms)}, {guestText(b.guests)}{rooms.some((r) => r.dining) && ", dining"}</p></div>
+            <div><p>{formatDate(b.checkIn)} to {formatDate(b.checkOut)}</p><p className="text-muted">{roomNumbers(rooms)}, {guestText(b.guests)}</p></div>
             <div><p className="font-semibold">{bookingStates[state]}</p><p className="text-muted">{money}{balancePaise > 0 && `, ${rupees(balancePaise)} owed`}</p></div>
           </li>
         ))}

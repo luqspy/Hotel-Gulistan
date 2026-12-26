@@ -18,6 +18,12 @@ export const addDays = (date: string, days: number) =>
 export const nightsBetween = (from: string, to: string) =>
   Math.round((Date.parse(to) - Date.parse(from)) / DAY);
 
+/** One day, written as a stay: a hall is booked from this day until the next. */
+export const oneDay = (day: string) => ({ checkIn: day, checkOut: addDays(day, 1) });
+
+export const daysOf = (stay: { checkIn: string; checkOut: string }) =>
+  Array.from({ length: Math.max(0, nightsBetween(stay.checkIn, stay.checkOut)) }, (_, i) => addDays(stay.checkIn, i));
+
 export const formatDate = (date: string) =>
   new Intl.DateTimeFormat("en-IN", {
     weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC",

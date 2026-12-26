@@ -27,7 +27,7 @@ export const policies: Record<string, Policy> = {
     sections: [
       ["What we collect",
         "When you book, online or through reception:",
-        ["Your name, phone number and email address", "Your rooms, dates, number of adults and children, dining and bedding choices and any coupon", "Anything you write in the note", "What you paid, when, how, and the payment's reference number", "Copies of the emails we send you about the booking"],
+        ["Your name, phone number and email address", "Your rooms, dates, number of adults and children, extra bedding and any coupon", "Anything you write in the note", "What you paid, when, how, and the payment's reference number", "Copies of the emails we send you about the booking"],
         "If you start a booking and don't pay, we still have the details you entered.",
         "When you sign in to My bookings, we email you a code. We keep a scrambled form of it until it is used or replaced, or until we next clear out old codes.",
         "To stop misuse, we count sign-in, booking and coupon attempts by internet address, and sign-in attempts by email address too. We clear these counts once their time limit, a day at most, has passed and someone next uses those parts of the site."],
@@ -65,7 +65,8 @@ export const policies: Record<string, Policy> = {
       ["When a booking is confirmed", `We hold your rooms for ${HOLD_MINUTES} minutes while you pay. The booking is confirmed once your payment or advance has been checked and you see a booking reference marked as booked or reserved. We email your confirmation too.`],
       ["Dates", `Online, you can book up to ${MAX_NIGHTS} nights at a time and up to ${MAX_DAYS_AHEAD} days ahead. For anything longer, call reception.`],
       ["Your rooms", `You book a type of room, and we choose the room itself. One booking can hold up to ${MAX_ROOMS} rooms for the same dates. For more, call reception.`, `Each type shows how many adults it sleeps, and how many children under ${CHILD_UNDER} can stay with them. Some types can take one more person with extra bedding.`],
-      ["Dining and extra bedding", "Both are optional. You choose them for each room, and pay for each night at the price shown when you book."],
+      ["Extra bedding", "Optional. You choose it for each room that allows it, and pay for each night at the price shown when you book."],
+      ["Dining Hall", "The Dining Hall is booked separately, by the day, with or without rooms. One booking has it for one day, and nobody else can book it that day. If you book it without a room, that day is your check-in day for cancellations. Food isn't included, unless reception agrees it with you."],
       ["Coupons", "Use one coupon for each booking. A coupon can have an end date, a lowest price or a limit on how often it is used.", `When you pay for a booking made on this website, we give you a coupon for ${NEXT_STAY.percent}% off a later booking. Only you can use it, with the same email address, once, on a booking made within ${NEXT_STAY.days} days of leaving. It stops working if the booking it came with is cancelled.`],
       ["Arriving and leaving", `Please arrive before ${hotel.latestArrival} on your check-in day, and check out by ${hotel.checkOutBy} on your check-out day. If you will be later, call reception on ${phones}.`],
     ],

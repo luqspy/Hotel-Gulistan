@@ -66,7 +66,7 @@ test("reserve, pay the advance, get PDFs, pay the balance; nobody else can look"
   const [room] = await db.select().from(roomTypes).orderBy(roomTypes.sort).limit(1);
   const checkIn = addDays(today(), 30);
   const made = await book(post({
-    rooms: [{ typeId: room.id, adults: 2, children: 0, bedding: false, dining: false }], checkIn, checkOut: addDays(checkIn, 1), guestName: "Asha Bhat", email: "Asha@Example.com",
+    rooms: [{ typeId: room.id, adults: 2, children: 0, bedding: false }], checkIn, checkOut: addDays(checkIn, 1), guestName: "Asha Bhat", email: "Asha@Example.com",
     phone: "9999999999", plan: "advance", expectedPaise: room.pricePaise,
   }));
   expect(made.status).toBe(201);
@@ -121,7 +121,7 @@ test("a program can't hold a room, and a fault at Cloudflare doesn't stop guests
   const [room] = await db.select().from(roomTypes).orderBy(roomTypes.sort).limit(1);
   const before = orders.size;
   const attempt = (days: number, robotAnswer?: string) => book(post({
-    rooms: [{ typeId: room.id, adults: 1, children: 0, bedding: false, dining: false }], checkIn: addDays(today(), days), checkOut: addDays(today(), days + 1), guestName: "Asha Bhat", email: "asha@example.com",
+    rooms: [{ typeId: room.id, adults: 1, children: 0, bedding: false }], checkIn: addDays(today(), days), checkOut: addDays(today(), days + 1), guestName: "Asha Bhat", email: "asha@example.com",
     phone: "9999999999", plan: "advance", expectedPaise: room.pricePaise, robotAnswer,
   }));
   for (const answer of [undefined, "made up", "x".repeat(3000)]) expect((await attempt(50, answer)).status).toBe(403);

@@ -10,6 +10,7 @@ import { addDays, formatDate, today } from "@/lib/dates";
 import { listRooms } from "@/lib/desk";
 import { plural, rupees } from "@/lib/format";
 import { CHILD_UNDER } from "@/lib/hotel";
+import { per, roomLabel } from "@/lib/rooms";
 import { requireStaff } from "@/lib/staff";
 import { changePhoto, closeRoom, openRoom, removeRoom, removeType, saveExtras, saveRoom, saveType } from "../../actions";
 
@@ -18,19 +19,23 @@ const Id = ({ value }: { value: string }) => <input type="hidden" name="id" valu
 const tick = "flex min-h-12 items-center gap-3 font-semibold";
 
 function TypeForm({ type: t }: { type?: RoomType }) {
+  const hall = t?.hall;
   return (
     <ActionForm action={saveType} submit={t ? "Save" : "Add room type"} footerClass="sm:col-span-2" className="grid max-w-3xl gap-5 py-5 sm:grid-cols-2">
       {t && <Id value={t.id} />}
       <label className="font-semibold">Name<input className="field mt-1 font-normal" name="name" maxLength={60} defaultValue={t?.name} required /></label>
-      <label className="font-semibold">Price a night (₹)<input className="field mt-1 font-normal" type="number" name="price" min={100} step="0.01" defaultValue={t && t.pricePaise / 100} required /></label>
+      <label className="font-semibold">{hall ? "Price a day (₹)" : "Price a night (₹)"}<input className="field mt-1 font-normal" type="number" name="price" min={100} step="0.01" defaultValue={t && t.pricePaise / 100} required /></label>
+      {hall ? <><input type="hidden" name="adults" value={1} /><input type="hidden" name="children" value={0} /><input type="hidden" name="beds" value="" /></> : <>
       <label className="font-semibold">Adults<input className="field mt-1 font-normal" type="number" name="adults" min={1} max={9} defaultValue={t?.adults ?? 2} required /></label>
       <label className="font-semibold">Children under {CHILD_UNDER} on top<input className="field mt-1 font-normal" type="number" name="children" min={0} max={9} defaultValue={t?.children ?? 1} required /></label>
       <label className="font-semibold">Beds<input className="field mt-1 font-normal" name="beds" maxLength={80} placeholder="One double bed" defaultValue={t?.beds} /></label>
+      </>}
       <label className="font-semibold">Order on the page<input className="field mt-1 font-normal" type="number" name="sort" min={0} max={999} defaultValue={t?.sort ?? 50} required /></label>
       <label className="font-semibold">Description<textarea className="field mt-1 font-normal" name="description" rows={5} maxLength={600} defaultValue={t?.description} /></label>
       <label className="font-semibold">Facilities, one on each line<textarea className="field mt-1 font-normal" name="facilities" rows={5} maxLength={1000} defaultValue={t?.facilities.join("\n")} /></label>
-      <label className={tick}><input type="checkbox" name="bedding" defaultChecked={t?.bedding} className="size-5" />Guests can add extra bedding</label>
+      {!hall && <label className={tick}><input type="checkbox" name="bedding" defaultChecked={t?.bedding} className="size-5" />Guests can add extra bedding</label>}
       <label className={tick}><input type="checkbox" name="active" defaultChecked={t?.active ?? true} className="size-5" />Sell on the website</label>
+      {!t && <label className={tick}><input type="checkbox" name="hall" className="size-5" />This is a hall, booked by the day</label>}
     </ActionForm>
   );
 }
@@ -75,6 +80,7 @@ export default async function Rooms() {
       .where(and(eq(bookings.source, "closure"), eq(bookings.status, "confirmed"), gt(bookings.checkOut, today()))).orderBy(asc(bookings.checkIn)),
   ]);
   const photos = types.length ? await listPhotos(db, types.map((t) => t.id)) : [];
+  const offered = types.filter((t) => t.bedding);
   const grid = "grid max-w-3xl items-end gap-4 sm:grid-cols-3";
 
   return (
@@ -82,40 +88,33 @@ export default async function Rooms() {
       <h1 className="text-4xl">Rooms and prices</h1>
       <p className="mt-3 max-w-xl">Guests choose a type, and never see room numbers. Changes apply to new bookings straight away; bookings already made keep their price.</p>
 
-      <section className="mt-10">
-        <h2 className="text-2xl">Dining and extra bedding</h2>
-        <ActionForm key={`${extras.diningPaise}-${extras.beddingPaise}`} action={saveExtras} submit="Save" footerClass="sm:col-span-2" className="mt-4 grid max-w-3xl gap-5 sm:grid-cols-2">
-          <label className="font-semibold">Dining, for one room a night (₹)<input className="field mt-1 font-normal" type="number" name="dining" min={1} step="0.01" defaultValue={extras.diningPaise / 100} required /></label>
-          <label className="font-semibold">Extra bedding a night (₹)<input className="field mt-1 font-normal" type="number" name="bedding" min={1} step="0.01" defaultValue={extras.beddingPaise / 100} required /></label>
-        </ActionForm>
-      </section>
-
-      <section className="mt-12">
-        <h2 className="text-2xl">Room types</h2>
-        <div className="mt-4 divide-y divide-line border-y border-line">
+      <section className="panel mt-8">
+        <h2 className="text-2xl">Rooms and halls</h2>
+        <p className="mt-1 text-muted">{plural(rooms.filter((r) => !r.hall).length, "room")} in the hotel.</p>
+        <div className="mt-4 divide-y divide-line border-t border-line">
           {types.map((t) => {
             const mine = rooms.filter((r) => r.typeId === t.id);
             const pictures = photos.filter((p) => p.typeId === t.id);
             return (
               <details key={t.id}>
-                <summary className="py-4 text-lg"><strong>{t.name}</strong> · {rupees(t.pricePaise)} · {plural(mine.length, "room")}{mine.length > 0 && `: ${mine.map((r) => r.number).join(", ")}`}{!t.active && " · not on the website"}</summary>
+                <summary className="py-4 text-lg"><strong>{t.name}</strong> · {rupees(t.pricePaise)} {per(t)}{!t.hall && ` · ${plural(mine.length, "room")}`}{!t.hall && mine.length > 0 && <span className="block text-base text-muted">{mine.map((r) => r.number).join(", ")}</span>}{!t.active && " · not on the website"}</summary>
                 <TypeForm type={t} />
                 <Photos type={t} photos={pictures} />
                 <section className="border-t border-line py-6">
-                  <h3 className="text-xl">Rooms of this type</h3>
+                  <h3 className="text-xl">{t.hall ? "The hall" : "Rooms of this type"}</h3>
                   <ul className="mt-3 divide-y divide-line">
                     {mine.map((r) => (
                       <li key={r.id}>
                         <details>
                           <summary className="py-3"><strong>{r.number}</strong>{!r.active && " · not on the website"}</summary>
-                          <ActionForm action={saveRoom} submit="Save" footerClass="sm:col-span-3" className={grid}><Id value={r.id} /><RoomFields room={r} typeId={t.id} types={types} /></ActionForm>
+                          <ActionForm action={saveRoom} submit="Save" footerClass="sm:col-span-3" className={grid}><Id value={r.id} /><RoomFields room={r} typeId={t.id} types={types.filter((x) => x.hall === t.hall)} /></ActionForm>
                           <ActionForm action={removeRoom} plain submit="Remove this room" confirm={`Remove room ${r.number}? Its old bookings stay on record.`} className="py-4"><Id value={r.id} /></ActionForm>
                         </details>
                       </li>
                     ))}
                   </ul>
-                  <h4 className="mt-6 font-semibold">Add a room</h4>
-                  <ActionForm key={mine.length} action={saveRoom} submit="Add room" footerClass="sm:col-span-3" className={`mt-3 ${grid}`}><RoomFields typeId={t.id} types={types} /></ActionForm>
+                  {!(t.hall && mine.length) && <><h4 className="mt-6 font-semibold">{t.hall ? "Add the hall" : "Add a room"}</h4>
+                  <ActionForm key={mine.length} action={saveRoom} submit="Add room" footerClass="sm:col-span-3" className={`mt-3 ${grid}`}><RoomFields typeId={t.id} types={types.filter((x) => x.hall === t.hall)} /></ActionForm></>}
                 </section>
                 {!mine.length && <ActionForm action={removeType} plain submit={`Remove ${t.name}`} confirm={`Remove ${t.name}? Old bookings stay on record.`} className="border-t border-line py-5"><Id value={t.id} /></ActionForm>}
               </details>
@@ -128,9 +127,17 @@ export default async function Rooms() {
         </details>
       </section>
 
-      <section id="closures" className="mt-12 border-t border-line pt-10">
-        <h2 className="text-2xl">Close a room for repairs</h2>
-        <p className="mt-3 max-w-xl">Nobody can book the room for those nights. If a guest already has it, open their booking and move them to another room first.</p>
+      <section className="panel mt-5">
+        <h2 className="text-2xl">Extra bedding</h2>
+        <p className="mt-1 text-muted">Offered in {offered.length ? offered.map((t) => t.name).join(", ") : "no room type yet"}. Tick it in a room type to offer it there.</p>
+        <ActionForm key={extras.beddingPaise} action={saveExtras} submit="Save" className="mt-4 grid max-w-sm gap-4">
+          <label className="font-semibold">Price a night (₹)<input className="field mt-1 font-normal" type="number" name="bedding" min={1} step="0.01" defaultValue={extras.beddingPaise / 100} required /></label>
+        </ActionForm>
+      </section>
+
+      <section id="closures" className="panel mt-5">
+        <h2 className="text-2xl">Close a room or hall</h2>
+        <p className="mt-3 max-w-xl">Nobody can book it for those nights, for example during repairs. If a guest already has it, open their booking and move them to another room first.</p>
         {closures.length > 0 && (
           <ul className="mt-6 divide-y divide-line border-y border-line">
             {closures.map(({ booking: c, number }) => (
@@ -143,7 +150,7 @@ export default async function Rooms() {
         )}
         {rooms.length > 0 && (
           <ActionForm key={closures.length} action={closeRoom} submit="Close room" footerClass="sm:col-span-2" className="mt-6 grid max-w-3xl gap-5 sm:grid-cols-2">
-            <label className="font-semibold">Room<select className="field mt-1 font-normal" name="roomId">{rooms.map((r) => <option key={r.id} value={r.id}>{r.number} · {r.name}</option>)}</select></label>
+            <label className="font-semibold">Room<select className="field mt-1 font-normal" name="roomId">{rooms.map((r) => <option key={r.id} value={r.id}>{roomLabel(r)}</option>)}</select></label>
             <label className="font-semibold">Reason<input className="field mt-1 font-normal" name="reason" minLength={2} maxLength={100} required /></label>
             <label className="font-semibold">First night closed<input className="field mt-1 font-normal" type="date" name="checkIn" min={today()} defaultValue={today()} required /></label>
             <label className="font-semibold">Reopens on<input className="field mt-1 font-normal" type="date" name="checkOut" min={addDays(today(), 1)} defaultValue={addDays(today(), 1)} required /></label>

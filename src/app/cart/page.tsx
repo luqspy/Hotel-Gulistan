@@ -18,7 +18,7 @@ export default async function CartPage() {
   const [types, extras] = await Promise.all([availability(db, readStay({}, readCart(cookie)).stay), getExtras(db)]);
   return (
     <Page>
-      <div className="shell min-h-[60vh] py-12">
+      <div className="shell min-h-[60vh] py-10 md:py-14">
         <h1 className="text-4xl md:text-5xl">Your cart</h1>
         <Checkout
           today={today()} first={cookie} types={types} extras={extras}

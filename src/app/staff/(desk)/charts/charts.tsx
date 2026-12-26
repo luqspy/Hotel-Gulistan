@@ -17,7 +17,7 @@ type Series = { key: keyof Month; name: string; show: Show };
 
 const tip = (show: Show, title: (v: string) => string = (v) => label(v, true)) => (
   <Tooltip
-    cursor={{ fill: "var(--color-sky)", stroke: "var(--color-line)" }} isAnimationActive={false}
+    cursor={{ fill: "var(--color-sand)", stroke: "var(--color-line)" }} isAnimationActive={false}
     labelFormatter={(v) => title(String(v))} formatter={(v) => show(Number(v))}
     contentStyle={{ border: "1px solid var(--color-line)", borderRadius: 3, color: "var(--color-ink)" }} labelStyle={{ fontWeight: 600 }} itemStyle={{ color: "var(--color-ink)" }}
   />
@@ -27,7 +27,7 @@ const amounts = (format?: (v: number) => string, domain?: [number, number]) => <
 
 function Card({ title, note, tall, table, empty, children }: { title: string; note: string; tall?: boolean; table: { head: string[]; rows: string[][] }; empty: boolean; children: React.ReactElement }) {
   return (
-    <section className={tall ? "lg:col-span-2" : ""}>
+    <section className={`panel min-w-0 ${tall ? "lg:col-span-2" : ""}`}>
       <h2 className="text-2xl">{title}</h2>
       <p className="mt-1 text-muted">{note}</p>
       {empty ? <p className="mt-4 border-y border-line py-8">Nothing to show for this period yet.</p> : <div className={`mt-4 ${tall ? "h-80" : "h-64"}`}><ResponsiveContainer width="100%" height="100%">{children}</ResponsiveContainer></div>}
@@ -51,7 +51,7 @@ export function Charts({ months: data, rooms }: { months: Month[]; rooms: { room
   const margin = { top: 8, right: 8, bottom: 0, left: 0 };
 
   return (
-    <div className="mt-8 grid gap-x-16 gap-y-14 lg:grid-cols-2">
+    <div className="mt-6 grid gap-5 lg:grid-cols-2">
       <Card tall title="Monthly revenue" note="Money received and kept, online and at the desk, by the day it was paid" empty={none("revenuePaise")} table={table({ key: "revenuePaise", name: "Revenue", show: rupees })}>
         <BarChart data={data} margin={margin}>
           {grid}{months}{amounts((v) => `₹${compact.format(v / 100)}`)}{tip(rupees)}

@@ -106,19 +106,19 @@ export async function exportRows(db: Db, filters: Filters, now = new Date()) {
 
 /** Every room the hotel has now, with its type's name. */
 export const listRooms = (db: Db) =>
-  db.select({ id: rooms.id, number: rooms.number, active: rooms.active, name: roomTypes.name, typeId: rooms.typeId }).from(rooms)
+  db.select({ id: rooms.id, number: rooms.number, active: rooms.active, name: roomTypes.name, typeId: rooms.typeId, hall: roomTypes.hall }).from(rooms)
     .innerJoin(roomTypes, eq(rooms.typeId, roomTypes.id)).where(eq(rooms.removed, false)).orderBy(asc(roomTypes.sort), asc(rooms.sort), asc(rooms.number));
 
 const DAYS_AHEAD = 7;
 
-/** The numbers on the dashboard. The four room groups always add up to the total. */
+/** The numbers on the dashboard. The four room groups always add up to the total. Halls are not rooms, so they are listed apart. */
 export async function snapshot(db: Db, now = new Date()) {
   const day = today(now);
   const soon = addDays(day, DAYS_AHEAD);
-  const [allRooms, tonight, arrivals, departures, [totals], [revenue]] = await Promise.all([
+  const [places, tonight, arrivals, departures, [totals], [revenue]] = await Promise.all([
     listRooms(db),
     db.select({ roomId: bookedRooms.roomId, source: bookings.source, checkIn: bookings.checkIn }).from(bookedRooms).innerJoin(bookings, eq(bookedRooms.bookingId, bookings.id))
-      .where(and(lte(bookings.checkIn, day), sql`${bookings.checkOut} > ${day}`, or(eq(bookings.status, "confirmed"), sql`${state(now)} = 'held'`))),
+      .where(and(lte(bookedRooms.checkIn, day), sql`${bookedRooms.checkOut} > ${day}`, or(eq(bookings.status, "confirmed"), sql`${state(now)} = 'held'`))),
     searchWhere(db, and(gte(bookings.checkIn, day), lt(bookings.checkIn, soon)), asc(bookings.checkIn)),
     searchWhere(db, and(gte(bookings.checkOut, day), lt(bookings.checkOut, soon)), asc(bookings.checkOut)),
     db.select({
@@ -130,8 +130,10 @@ export async function snapshot(db: Db, now = new Date()) {
   ]);
   const use = new Map(tonight.map((t) => [t.roomId, t.source === "closure" ? "closed" : t.checkIn === day ? "reserved" : "occupied"] as const));
   const groups = { available: 0, occupied: 0, reserved: 0, closed: 0 };
+  const allRooms = places.filter((r) => !r.hall);
+  const halls = places.filter((r) => r.hall).map((r) => ({ name: r.name, free: r.active && !use.has(r.id) }));
   for (const room of allRooms) groups[use.get(room.id) ?? (room.active ? "available" : "closed")] += 1;
-  return { rooms: allRooms.length, ...groups, arrivals, departures, daysAhead: DAYS_AHEAD, ...totals, revenuePaise: revenue.paise };
+  return { rooms: allRooms.length, ...groups, halls, arrivals, departures, daysAhead: DAYS_AHEAD, ...totals, revenuePaise: revenue.paise };
 }
 
 const searchWhere = async (db: Db, where: SQL | undefined, order: SQL) =>
@@ -143,11 +145,11 @@ export async function roomNights(db: Db, from: string, days: number, now = new D
   const to = addDays(from, days);
   const [allRooms, stays] = await Promise.all([
     listRooms(db),
-    db.select({ roomId: bookedRooms.roomId, booking: bookings }).from(bookedRooms).innerJoin(bookings, eq(bookedRooms.bookingId, bookings.id))
-      .where(and(lt(bookings.checkIn, to), sql`${bookings.checkOut} > ${from}`, or(eq(bookings.status, "confirmed"), sql`${state(now)} = 'held'`))),
+    db.select({ roomId: bookedRooms.roomId, checkIn: bookedRooms.checkIn, checkOut: bookedRooms.checkOut, booking: bookings }).from(bookedRooms).innerJoin(bookings, eq(bookedRooms.bookingId, bookings.id))
+      .where(and(lt(bookedRooms.checkIn, to), sql`${bookedRooms.checkOut} > ${from}`, or(eq(bookings.status, "confirmed"), sql`${state(now)} = 'held'`))),
   ]);
   const dates = Array.from({ length: days }, (_, i) => addDays(from, i));
-  return { dates, rooms: allRooms.map((room) => ({ room, nights: dates.map((d) => stays.find((s) => s.roomId === room.id && s.booking.checkIn <= d && s.booking.checkOut > d)?.booking ?? null) })) };
+  return { dates, rooms: allRooms.map((room) => ({ room, nights: dates.map((d) => stays.find((s) => s.roomId === room.id && s.checkIn <= d && s.checkOut > d)?.booking ?? null) })) };
 }
 
 export type Month = { month: string; bookings: number; cancelled: number; full: number; advance: number; revenuePaise: number; occupancy: number };
@@ -168,11 +170,12 @@ export async function trends(db: Db, months: number, now = new Date()) {
     db.select({ month: made, plan: bookings.plan, source: bookings.source, n: count() }).from(bookings).where(and(placed, sql`${made} >= ${keys[0]}`)).groupBy(sql`1`, bookings.plan, bookings.source),
     db.select({ month: cancelledIn, n: count() }).from(bookings).where(and(real, eq(bookings.status, "cancelled"), sql`${cancelledIn} >= ${keys[0]}`)).groupBy(sql`1`),
     db.select({ month: paidIn, paise: sql<number>`sum(${kept(sql`payments`)})::float8` }).from(payments).where(sql`${paidIn} >= ${keys[0]}`).groupBy(sql`1`),
-    db.select({ checkIn: bookings.checkIn, checkOut: bookings.checkOut }).from(bookedRooms).innerJoin(bookings, eq(bookedRooms.bookingId, bookings.id)).where(and(real, eq(bookings.status, "confirmed"), lt(bookings.checkIn, end), sql`${bookings.checkOut} > ${start}`)),
+    db.select({ checkIn: bookings.checkIn, checkOut: bookings.checkOut }).from(bookedRooms).innerJoin(bookings, eq(bookedRooms.bookingId, bookings.id)).innerJoin(roomTypes, eq(bookedRooms.typeId, roomTypes.id))
+      .where(and(real, eq(roomTypes.hall, false), eq(bookings.status, "confirmed"), lt(bookings.checkIn, end), sql`${bookings.checkOut} > ${start}`)),
     db.select({ room: rooms.number, n: sql<number>`count(${bookings.id})::int` }).from(rooms).innerJoin(roomTypes, eq(rooms.typeId, roomTypes.id))
       .leftJoin(bookedRooms, eq(bookedRooms.roomId, rooms.id)).leftJoin(bookings, and(eq(bookedRooms.bookingId, bookings.id), placed, sql`${made} >= ${keys[0]}`))
-      .where(eq(rooms.removed, false)).groupBy(rooms.id, roomTypes.sort).orderBy(asc(roomTypes.sort), asc(rooms.sort), asc(rooms.number)),
-    db.select({ open: count() }).from(rooms).where(and(eq(rooms.active, true), eq(rooms.removed, false))),
+      .where(and(eq(rooms.removed, false), eq(roomTypes.hall, false))).groupBy(rooms.id, roomTypes.sort).orderBy(asc(roomTypes.sort), asc(rooms.sort), asc(rooms.number)),
+    db.select({ open: count() }).from(rooms).innerJoin(roomTypes, eq(rooms.typeId, roomTypes.id)).where(and(eq(rooms.active, true), eq(rooms.removed, false), eq(roomTypes.hall, false))),
   ]);
 
   const nights = new Map<string, number>();

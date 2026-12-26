@@ -21,14 +21,14 @@ function List({ title, rows }: { title: string; rows: Row[] }) {
   return (
     <section className="mt-10">
       <h2 className="text-2xl">{title}</h2>
-      <ul className="mt-3 divide-y divide-line border-y border-line">
+      <ul className="mt-4 grid gap-4">
         {rows.map(({ booking: b, rooms, payments }) => {
           const balance = b.status === "confirmed" ? b.totalPaise - paidSoFar(payments) : 0;
           return (
-            <li key={b.id} className="grid gap-x-8 gap-y-3 py-6 sm:grid-cols-[1.4fr_1fr_auto] sm:items-center">
+            <li key={b.id} className="panel grid gap-x-8 gap-y-3 sm:grid-cols-[1.4fr_1fr_auto] sm:items-center">
               <div>
                 <h3 className="text-xl">{formatDate(b.checkIn)} to {formatDate(b.checkOut)}</h3>
-                <p className="mt-1">{roomNames(rooms)}, {plural(b.guests, "guest")}</p>
+                <p className="mt-1">{roomNames(rooms)}{b.guests > 0 && `, ${plural(b.guests, "guest")}`}</p>
                 <p className="text-muted">{b.reference}</p>
               </div>
               <p>

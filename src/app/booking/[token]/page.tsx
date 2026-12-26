@@ -12,9 +12,9 @@ import { rupees } from "@/lib/format";
 import { hotel } from "@/lib/hotel";
 import { paymentsReady, testKeys } from "@/lib/payments";
 import { cartText } from "@/lib/cart";
-import { formatDate, nightsBetween } from "@/lib/dates";
-import { nightTotal } from "@/lib/pricing";
-import { roomDetails, roomNames } from "@/lib/rooms";
+import { formatDate } from "@/lib/dates";
+import { lineTotal } from "@/lib/pricing";
+import { placesIn, roomDetails, roomNames } from "@/lib/rooms";
 import { signOut } from "../../account/actions";
 import { PayPanel } from "./pay-panel";
 
@@ -36,8 +36,7 @@ export default async function BookingPage({ params }: PageProps<"/booking/[token
   const secondsLeft = Math.floor((expires - new Date().getTime()) / 1000);
   const ready = paymentsReady();
   const title = roomNames(rooms);
-  const room = rooms.length > 1 ? "rooms" : "room";
-  const nights = nightsBetween(b.checkIn, b.checkOut);
+  const { what: room, are } = placesIn(rooms);
   const first = payments.find((p) => p.kind !== "balance");
   const payable = b.status === "held" && secondsLeft > 0 && first && ready;
   const owed = payments.filter((p) => ["refund_due", "refund_pending", "refund_failed"].includes(p.status));
@@ -48,7 +47,7 @@ export default async function BookingPage({ params }: PageProps<"/booking/[token
   const lost = b.status === "expired" && (owed.length > 0 || refunded);
   const shared = {
     token: b.token, testMode: testKeys(), razorpayKey: process.env.RAZORPAY_KEY_ID ?? "", description: `${title}, ${b.reference}`,
-    cart: cartText({ ...b, rooms: rooms.map((r) => ({ slug: r.slug, adults: r.adults ?? 2, children: r.children ?? 0, bedding: r.bedding, dining: r.dining })) }),
+    cart: cartText({ ...b, rooms: rooms.map((r) => ({ slug: r.slug, adults: r.hall ? 0 : r.adults ?? 2, children: r.children ?? 0, bedding: r.bedding, day: r.hall ? r.checkIn : undefined })) }),
     prefill: { name: b.guestName, email: b.email ?? "", contact: b.phone ?? "" },
   };
   const lines: Line[] =
@@ -58,16 +57,16 @@ export default async function BookingPage({ params }: PageProps<"/booking/[token
 
   return (
     <Page>
-      <div className="shell grid gap-12 py-12 md:grid-cols-[1.3fr_1fr] md:gap-16 md:py-16">
+      <div className="shell grid gap-10 py-12 lg:grid-cols-[1.45fr_1fr] md:py-16">
         <div className="flex flex-col items-start">
           {b.status === "confirmed" && (
             <>
-              <h1 className="text-4xl md:text-5xl">{balancePaise > 0 ? `Your ${room} ${rooms.length > 1 ? "are" : "is"} reserved` : "Your stay is booked"}</h1>
+              <h1 className="text-4xl md:text-5xl">{balancePaise > 0 ? `Your ${room} ${are} reserved` : "Your stay is booked"}</h1>
               <p className="mt-5 text-lg">Your booking reference is <strong className="whitespace-nowrap">{b.reference}</strong>.{b.email && <> We&apos;re sending a confirmation to {b.email}.</>}</p>
               {balancePaise > 0 && (
-                <section aria-labelledby="balance" className="mt-8 self-stretch border-y border-line py-7">
+                <section aria-labelledby="balance" className="panel mt-8 self-stretch">
                   <h2 id="balance" className="text-2xl">{rupees(balancePaise)} left to pay</h2>
-                  <p className="mt-2 max-w-lg">Your {rupees(paidPaise)} advance is paid and the {room} {rooms.length > 1 ? "are" : "is"} yours. You can pay the rest here, or in cash at the hotel on the day you arrive.</p>
+                  <p className="mt-2 max-w-lg">Your {rupees(paidPaise)} advance is paid and the {room} {are} yours. You can pay the rest here, or in cash at the hotel on the day you arrive.</p>
                   {!ready ? <p className="mt-3">Online payment isn&apos;t available right now. Please call <Phones />.</p>
                     : <PayPanel {...shared} amountPaise={balancePaise} failure={payments.find((p) => p.kind === "balance" && p.status === "created" && p.failure)?.failure} />}
                 </section>
@@ -89,7 +88,7 @@ export default async function BookingPage({ params }: PageProps<"/booking/[token
           )}
           {["held", "expired"].includes(b.status) && !payable && !lost && (
             <>
-              <h1 className="text-4xl md:text-5xl">{rooms.length > 1 ? "These rooms are" : "This room is"} no longer held</h1>
+              <h1 className="text-4xl md:text-5xl">Your {room} {are} no longer held</h1>
               <p className="mt-5 text-lg">If you haven&apos;t paid, nothing was charged. You can search again.</p>
               <p className="mt-3">If you did pay, this page will update once the payment reaches us. Questions? Call <Phones />.</p>
               <div className="mt-8"><Link className="btn" href="/rooms">Search again</Link></div>
@@ -103,13 +102,13 @@ export default async function BookingPage({ params }: PageProps<"/booking/[token
             </>
           )}
           {b.status === "confirmed" && nextCoupon?.active && (
-            <section aria-labelledby="next-stay" className="mt-10 self-stretch bg-sand p-6">
+            <section aria-labelledby="next-stay" className="panel mt-6 self-stretch">
               <h2 id="next-stay" className="text-2xl">{nextCoupon.value}% off your next stay</h2>
               <p className="mt-2">Use the code <strong className="select-all whitespace-nowrap">{nextCoupon.code}</strong> in the cart, with this same email address. It works once, on a booking made by {formatDate(nextCoupon.expiresOn!)}. It stops working if this booking is cancelled.</p>
             </section>
           )}
           {received.length > 0 && (
-            <section aria-labelledby="documents" className="mt-10 self-stretch border-t border-line pt-7">
+            <section aria-labelledby="documents" className="panel mt-6 self-stretch">
               <h2 id="documents" className="text-2xl">Your documents</h2>
               <ul className="mt-2">
                 {b.status === "confirmed" && <li><a className="tap link" href={`/booking/${b.token}/confirmation.pdf`} download>{balancePaise > 0 ? "Reservation" : "Booking"} confirmation (PDF)</a></li>}
@@ -122,15 +121,15 @@ export default async function BookingPage({ params }: PageProps<"/booking/[token
               <h1 className="text-4xl md:text-5xl">This booking is cancelled</h1>
               <p className="mt-5 text-lg">
                 {owed.length ? `Your refund of ${sum(owed)} is being processed.`
-                  : refunded ? `We have refunded ${sum(sent)}. If you paid online, your bank decides how soon it appears.` : `It no longer reserves ${rooms.length > 1 ? "any rooms" : "a room"}.`}
+                  : refunded ? `We have refunded ${sum(sent)}. If you paid online, your bank decides how soon it appears.` : "It no longer holds anything for you."}
               </p>
               <p className="mt-3">Reference {b.reference}. Questions? Call <Phones />.</p>
             </>
           )}
           <form action={signOut} className="mt-10 text-muted">On a shared computer? <button className="link">Sign out</button> so nobody else can open this booking here.</form>
         </div>
-        <aside className="self-start bg-sand p-6">
-          <StaySummary title={title} rooms={rooms.map((r) => ({ key: r.id, name: r.name, detail: roomDetails(r), paise: nightTotal(r) * nights }))} checkIn={b.checkIn} checkOut={b.checkOut} price={b} couponCode={b.couponCode} after={lines} />
+        <aside className="panel self-start">
+          <StaySummary title={title} rooms={rooms.map((r) => ({ key: r.id, name: r.name, detail: roomDetails(r), paise: lineTotal(r, r) }))} checkIn={b.checkIn} checkOut={b.checkOut} price={b} couponCode={b.couponCode} after={lines} />
         </aside>
       </div>
     </Page>

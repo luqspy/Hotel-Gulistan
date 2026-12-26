@@ -1,7 +1,7 @@
 import { and, desc, eq } from "drizzle-orm";
 import { beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { openLocal, type Db } from "@/db";
-import { auditLog, bookedRooms, bookings, coupons, customers, payments, rooms, roomTypes, staff, staffSessions, type Room } from "@/db/schema";
+import { auditLog, bookedRooms, bookings, coupons, customers, payments, rooms, roomTypes, sales, staff, staffSessions, type Room } from "@/db/schema";
 import * as accounts from "@/app/staff/account-actions";
 import * as desk from "@/app/staff/actions";
 import { GET as download } from "@/app/staff/export/route";
@@ -11,6 +11,7 @@ import { availability, freeRooms } from "@/lib/catalogue";
 import { addDays, today } from "@/lib/dates";
 import { exportRows, readFilters, searchBookings, snapshot, trends } from "@/lib/desk";
 import { keptOf } from "@/lib/refunds";
+import { salesByDay } from "@/lib/sales";
 import { currentStaff, passwordMatches, type Role } from "@/lib/staff";
 import { paymentStatus } from "@/lib/status";
 
@@ -270,7 +271,7 @@ test("the change record says what changed, and a refused change leaves no line",
   expect(await latest()).toMatchObject({ action: "Changed room type Sample Deluxe", detail: "price from ₹3,000 to ₹3,200" });
   const lines = (await db.select().from(auditLog)).length;
   await desk.saveType({}, form({ ...values, price: 3200 }));
-  await desk.saveExtras({}, form({ dining: 1200, bedding: 800 })); // the same as before
+  await desk.saveExtras({}, form({ bedding: 800 })); // the same as before
   expect((await desk.saveRoom({}, form({ id: room.id, number: "S2", typeId: type.id, active: "on" }))).error).toMatch(/already a room/);
   expect(await db.select().from(auditLog)).toHaveLength(lines);
 
@@ -282,9 +283,9 @@ test("the change record says what changed, and a refused change leaves no line",
 
 test("rooms, types, extras and photos can be managed, and nothing with a booking disappears", async () => {
   as("manager");
-  expect((await desk.saveExtras({}, form({ dining: 1500, bedding: 900 }))).done).toBeTruthy();
-  expect(await latest()).toMatchObject({ detail: "dining from ₹1,200 to ₹1,500; extra bedding from ₹800 to ₹900" });
-  await desk.saveExtras({}, form({ dining: 1200, bedding: 800 }));
+  expect((await desk.saveExtras({}, form({ bedding: 900 }))).done).toBeTruthy();
+  expect(await latest()).toMatchObject({ detail: "extra bedding from ₹800 to ₹900" });
+  await desk.saveExtras({}, form({ bedding: 800 }));
 
   expect((await desk.saveType({}, form({ name: "Lake View!", description: "", beds: "", facilities: "", price: 5000, adults: 2, children: 1, sort: 9, active: "on" }))).done).toBeTruthy();
   const [type] = await db.select().from(roomTypes).where(eq(roomTypes.slug, "lake-view"));
@@ -313,7 +314,7 @@ test("rooms, types, extras and photos can be managed, and nothing with a booking
 
   // A room with a guest coming can't go. One without can, and its past stays on record.
   const [room1] = await db.select().from(rooms).where(eq(rooms.number, "L1"));
-  const booking = await createStaffBooking(db, { roomIds: [room1.id], ...stay, guests: 1, guestName: "Lake guest", dining: true });
+  const booking = await createStaffBooking(db, { roomIds: [room1.id], ...stay, guests: 1, guestName: "Lake guest", bedding: true });
   expect((await lake())!.left).toBe(0);
   expect((await desk.removeType({}, form({ id: type.id }))).error).toMatch(/rooms/);
   expect((await desk.removeRoom({}, form({ id: room1.id }))).error).toMatch(/has a booking/);
@@ -324,8 +325,41 @@ test("rooms, types, extras and photos can be managed, and nothing with a booking
   expect((await desk.addBooking({}, form({ roomId: room1.id, guests: 1, guestName: "Nobody", phone: "", notes: "", total: "", ...stay }))).error).toMatch(/doesn't exist/);
   expect((await desk.removeType({}, form({ id: type.id }))).done).toBeTruthy();
   expect(await lake()).toBeUndefined();
-  expect((await findById(db, booking.id))!.rooms[0]).toMatchObject({ number: "S1", name: "Lake View!", dining: true });
+  expect((await findById(db, booking.id))!.rooms[0]).toMatchObject({ number: "S1", name: "Lake View!", bedding: true });
   await cancelBooking(db, booking.id, 0);
+});
+
+test("staff can add the hall for one day of a stay, and its day only matters when the hall is ticked", async () => {
+  as("reception");
+  const [hall] = await db.select().from(rooms).where(eq(rooms.number, "S4"));
+  const add = async (hallDay: string, ...ids: string[]) => {
+    const f = form({ guests: 2, guestName: "Hall guest", phone: "", notes: "", total: 5000, checkIn: day(70), checkOut: day(73), hallDay });
+    ids.forEach((id) => f.append("roomId", id));
+    try { return (await desk.addBooking({}, f)).error; } catch (e) { return (e as Error).message; }
+  };
+  expect(await add(day(75), room.id, hall.id)).toMatch(/during the stay/);
+  expect(await add(day(71), room.id, hall.id)).toMatch(/^to /);
+  const [{ booking, rooms: lines }] = (await searchBookings(db, { q: "Hall guest" })).rows;
+  expect(lines.map((l) => [l.number, l.checkIn, l.checkOut])).toEqual([["S1", day(70), day(73)], ["S4", day(71), day(72)]]);
+  await cancelBooking(db, booking.id, 0);
+  expect(await add(day(0), room.id)).toMatch(/^to /);
+  await cancelBooking(db, (await searchBookings(db, { q: "Hall guest", status: "confirmed" })).rows[0].booking.id, 0);
+});
+
+test("tax rates and extra sales are for managers, and leave a line in the change record", async () => {
+  as("manager");
+  expect((await desk.saveTax({}, form({ room: 5, hall: 101 }))).error).toBeTruthy();
+  expect((await desk.saveTax({}, form({ room: 5, hall: 12.5 }))).done).toBeTruthy();
+  expect(await latest()).toMatchObject({ action: "Changed the tax rates", detail: "rooms from 0% to 5%; dining hall and food from 0% to 12.5%" });
+  expect((await desk.addSale({}, form({ day: day(1), kind: "hall", amount: 500, note: "" }))).error).toMatch(/up to today/);
+  expect((await desk.addSale({}, form({ day: day(0), kind: "hall", amount: 500, note: "Lunch" }))).done).toBeTruthy();
+  const [sale] = await db.select().from(sales);
+  expect((await salesByDay(db, day(0), day(0))).get(day(0))?.hallPaise).toBe(50000);
+  expect((await desk.removeSale({}, form({ id: sale.id }))).done).toBeTruthy();
+  expect((await latest()).action).toBe("Removed a sale");
+  as("reception");
+  await expect(desk.addSale({}, form({ day: day(0), kind: "room", amount: 1, note: "" }))).rejects.toThrow();
+  await expect(desk.saveTax({}, form({ room: 1, hall: 1 }))).rejects.toThrow();
 });
 
 test("search and filters find the right bookings, and payment status matches the rest of the site", async () => {

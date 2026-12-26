@@ -89,7 +89,7 @@ Anything added later, such as visitor statistics, must be added there too.
 ## How booking works
 
 - Guests choose a room type; the site picks the numbered room, which only staff see. A booking has one row in
-  `booked_rooms` for each room, with its people, dining, bedding and prices. Postgres itself refuses two held or
+  `booked_rooms` for each room, with its people, bedding and prices. Postgres itself refuses two held or
   confirmed bookings for the same room and night (`drizzle/0007_room_types.sql`).
 - The cart is a cookie with room types and dates only. Nothing is held until the guest continues to payment.
 - Room photos are kept in the database and served from `/photos/<id>`, so staff can change them without a new release.
@@ -131,7 +131,8 @@ Anything added later, such as visitor statistics, must be added there too.
 ## Where things are
 
 - `src/lib/hotel.ts`: phone numbers, address, hold time
-- `/staff/rooms`: room types, rooms, photos, and the prices of rooms, dining and extra bedding
+- `/staff/rooms`: room types, rooms, photos, and the prices of rooms, the dining hall and extra bedding
+- `/staff/sales`: sales of the day, month and year, the tax inside them, a tax calculator, and sales made outside bookings
 - `src/lib/pricing.ts`: the 30% rule and discounts
 - `src/lib/bookings.ts`: availability, holds, confirmation, cancellation
 - `src/lib/staff.ts`: staff roles, passwords, sessions and the change record

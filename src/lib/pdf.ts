@@ -5,7 +5,7 @@ import { formatDate, nightsBetween } from "./dates";
 import { plural } from "./format";
 import { brand, hotel } from "./hotel";
 import { refundOf } from "./refunds";
-import { nightTotal } from "./pricing";
+import { lineTotal } from "./pricing";
 import { roomDetails, roomNames } from "./rooms";
 import { methods, paymentStatus } from "./status";
 
@@ -71,13 +71,12 @@ const inFont = (name: string) => (printable(name) ? name : "Room");
 const roomName = ({ rooms }: BookingDetails) => roomNames(rooms.map((r) => ({ name: inFont(r.name) }))).replaceAll("×", "x");
 
 /** Same rooms with the same extras share a line. Staff bookings have one price for everything, so theirs show no amounts. */
-function roomRows({ rooms, booking: b }: BookingDetails): Row[] {
-  const nights = nightsBetween(b.checkIn, b.checkOut);
+function roomRows({ rooms }: BookingDetails): Row[] {
   const groups = new Map<string, { n: number; paise: number }>();
   for (const r of rooms) {
     const label = [inFont(r.name), roomDetails(r)].filter(Boolean).join(", ");
     const group = groups.get(label) ?? { n: 0, paise: 0 };
-    groups.set(label, { n: group.n + 1, paise: group.paise + nightTotal(r) * nights });
+    groups.set(label, { n: group.n + 1, paise: group.paise + lineTotal(r, r) });
   }
   return [...groups].map(([label, { n, paise }]) => [n > 1 ? `${n} x ${label}` : label, paise ? money(paise) : ""]);
 }
@@ -93,7 +92,7 @@ export async function confirmationPdf(d: BookingDetails) {
     [
       {
         heading: "Your stay",
-        rows: [["Check-in", formatDate(b.checkIn)], ["Check-out", formatDate(b.checkOut)], ["Nights", String(nights)], ["Guests", String(b.guests)]],
+        rows: [["Check-in", formatDate(b.checkIn)], ["Check-out", formatDate(b.checkOut)], ["Nights", String(nights)], ...(b.guests ? [["Guests", String(b.guests)] as Row] : [])],
       },
       {
         heading: `Price for ${plural(nights, "night")}`,

@@ -41,8 +41,8 @@ export async function readJson(request: Request): Promise<unknown> {
 
 /** The rooms a guest picked, as the cart sends them. */
 export const RoomsInput = z.array(z.object({
-  typeId: z.uuid(), adults: z.number().int().min(1).max(20), children: z.number().int().min(0).max(20), bedding: z.boolean(), dining: z.boolean(),
-})).min(1, "Choose at least one room.").max(MAX_ROOMS);
+  typeId: z.uuid(), adults: z.number().int().min(0).max(20), children: z.number().int().min(0).max(20), bedding: z.boolean(), day: z.iso.date().optional(),
+})).min(1, "Choose at least one room.").max(MAX_ROOMS + 1);
 
 /** Removes invisible control characters and broken halves of characters. Excel files and the database can't hold them. */
 export const printable = (text: string) => text.replace(/(?![\t\n\r])[\p{Cc}\p{Cs}\uFFFE\uFFFF]/gu, "");

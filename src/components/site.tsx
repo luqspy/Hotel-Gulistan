@@ -26,8 +26,8 @@ function Bar({ home }: { home?: boolean }) {
         <Logo />
         <div className="flex items-center justify-end gap-4 self-stretch lg:gap-8 font-semibold">
           <Link href="/account" className="tap whitespace-nowrap max-lg:hidden">My bookings</Link>
-          <CartLink className={`tap whitespace-nowrap ${home ? "mr-5 lg:mr-10" : "max-[359px]:mr-3"}`} />
-          {!home && <Link href="/rooms" className="btn gap-0 self-stretch rounded-none px-5 after:hidden max-[359px]:hidden lg:px-9">Book<span className="sr-only sm:not-sr-only">&nbsp;a room</span></Link>}
+          <CartLink className={`tap whitespace-nowrap ${home ? "mr-5 lg:mr-10" : "max-sm:mr-5"}`} />
+          {!home && <Link href="/rooms" className="btn gap-0 self-stretch rounded-none px-6 after:hidden max-sm:hidden lg:px-9">Book a room</Link>}
         </div>
       </div>
     </>

@@ -23,7 +23,6 @@ const columns: Column[] = [
   { header: "Phone number", width: 17, value: (r) => r.booking.phone },
   { header: "Room number", width: 18, value: (r) => r.rooms.map((l) => l.number).join(", ") },
   { header: "Room type", width: 26, value: (r) => roomNames(r.rooms) },
-  { header: "Dining", width: 14, value: (r) => { const n = r.rooms.filter((l) => l.dining).length; return n ? plural(n, "room") : "No"; } },
   { header: "Extra bedding", width: 14, value: (r) => { const n = r.rooms.filter((l) => l.bedding).length; return n ? plural(n, "room") : "No"; } },
   { header: "Guests", width: 9, value: (r) => r.booking.guests || null },
   { header: "Check-in date", width: 14, value: (r) => day(r.booking.checkIn), format: DAY },

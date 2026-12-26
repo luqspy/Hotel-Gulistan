@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { ActionForm } from "@/components/action-form";
 import { getDb } from "@/db";
+import { hotel } from "@/lib/hotel";
 import { currentStaff, MIN_PASSWORD, needsSetup, setupReady } from "@/lib/staff";
 import { login, setUp } from "../account-actions";
 
@@ -12,7 +13,9 @@ export default async function Login() {
   if (await currentStaff()) redirect("/staff");
   const setup = await needsSetup(await getDb());
   return (
-    <main className="shell max-w-sm py-24">
+    <main className="grid min-h-dvh place-items-center bg-sand p-5">
+      <div className="panel w-full max-w-md">
+      <p className="mb-6 font-display text-2xl text-gold-deep">{hotel.name}</p>
       <h1 className="text-4xl">{setup ? "Set up the owner account" : "Staff sign in"}</h1>
       {!setup ? (
         <ActionForm action={login} submit="Sign in" className="mt-8 grid gap-4">
@@ -30,6 +33,7 @@ export default async function Login() {
       ) : (
         <p className="mt-6">There are no staff accounts yet. Set STAFF_PASSWORD ({MIN_PASSWORD}+ characters) on the server, then reload this page.</p>
       )}
+      </div>
     </main>
   );
 }

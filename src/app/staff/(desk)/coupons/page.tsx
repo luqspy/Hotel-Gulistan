@@ -44,7 +44,7 @@ export default async function Coupons() {
     <>
       <h1 className="text-4xl">Coupons</h1>
       <p className="mt-3 max-w-xl">Guests enter a code at checkout. The {ADVANCE_PERCENT}% advance is worked out after the discount. A cancelled booking gives its use back.</p>
-      <div className="mt-8 divide-y divide-line border-y border-line">
+      <div className="mt-8 divide-y divide-line rounded-xl border border-line bg-white px-5 sm:px-7">
         {coupons.map((c) => (
           <details key={c.id}>
             <summary className="py-4 text-lg">
@@ -57,9 +57,8 @@ export default async function Coupons() {
         ))}
         {!coupons.length && <p className="py-4">No coupons yet.</p>}
       </div>
-      <h2 className="mt-12 text-2xl">Add a coupon</h2>
-      <CouponForm key={coupons.length} />
-      <section className="mt-12 border-t border-line pt-8">
+      <section className="panel mt-5"><h2 className="text-2xl">Add a coupon</h2><CouponForm key={coupons.length} /></section>
+      <section className="panel mt-5">
         <h2 className="text-2xl">Next-stay coupons</h2>
         <p className="mt-2 max-w-xl">Every guest who pays on the website gets one automatically: {NEXT_STAY.percent}% off, once, with the same email address, on a booking made within {NEXT_STAY.days} days of leaving. {plural(sent.n, "coupon")} sent so far.</p>
         {thanks.length > 0 && (

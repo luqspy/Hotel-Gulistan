@@ -8,16 +8,16 @@ import { saveCart, useCart } from "@/components/cart";
 import { RobotCheck } from "@/components/robot-check";
 import { StayDates } from "@/components/stay-form";
 import { StaySummary } from "@/components/stay-summary";
-import type { CartRoom } from "@/lib/cart";
+import { isHall, type CartRoom } from "@/lib/cart";
 import type { TypeOnSale } from "@/lib/catalogue";
-import { nightsBetween, stayProblem } from "@/lib/dates";
+import { formatDate, stayProblem } from "@/lib/dates";
 import { plural, rupees } from "@/lib/format";
 import { CHILD_UNDER, HOLD_MINUTES, hotel, MAX_ROOMS } from "@/lib/hotel";
-import { ADVANCE_PERCENT, couponProblem, dueNow, nightly, nightTotal, peopleProblem, priceStay, type Plan, type Terms } from "@/lib/pricing";
-import { roomDetails, sleeps } from "@/lib/rooms";
+import { ADVANCE_PERCENT, couponProblem, dueNow, lineTotal, nightly, peopleProblem, priceStay, type Plan, type Terms } from "@/lib/pricing";
+import { placesIn, roomDetails, sleeps } from "@/lib/rooms";
 import { stayQuery } from "@/lib/stay-params";
 
-type Extras = { diningPaise: number; beddingPaise: number };
+type Extras = { beddingPaise: number };
 type Props = { today: string; first: string; types: TypeOnSale[]; extras: Extras; payable: boolean; siteKey?: string };
 
 const OFFLINE = "We couldn't reach the hotel's server. Check your connection and try again.";
@@ -36,7 +36,6 @@ const upTo = (from: number, to: number) => Array.from({ length: to - from + 1 },
 
 /** The people and extras for one room in the cart. */
 function RoomChoices({ room, type, number, extras, problem, onChange, onRemove }: { room: CartRoom; type: TypeOnSale; number: number; extras: Extras; problem: string | null; onChange: (room: CartRoom) => void; onRemove: () => void }) {
-  const [photo] = type.photos;
   const extra = room.bedding ? 1 : 0;
   // A child can take an adult's place, but not the other way round.
   const mostAdults = type.adults + extra;
@@ -51,7 +50,7 @@ function RoomChoices({ room, type, number, extras, problem, onChange, onRemove }
   const choice = "flex cursor-pointer gap-3 py-1";
   return (
     <li className="grid gap-x-6 gap-y-4 py-7 sm:grid-cols-[9rem_1fr]">
-      {photo ? <Image src={`/photos/${photo.id}`} alt="" width={photo.width} height={photo.height} sizes="9rem" className="hidden aspect-[4/3] w-36 object-cover sm:block" /> : <div className="hidden sm:block" />}
+      <Picture type={type} />
       <fieldset className="min-w-0">
         <legend className="float-left font-display text-2xl font-semibold"><span className="sr-only">Room {number}: </span>{type.name}</legend>
         <button type="button" className="link float-right" onClick={onRemove}>Remove<span className="sr-only"> {type.name}, room {number}</span></button>
@@ -65,15 +64,41 @@ function RoomChoices({ room, type, number, extras, problem, onChange, onRemove }
               <select className="field mt-1 font-normal" value={room.children} onChange={(e) => set({ children: Number(e.target.value) })}>{upTo(0, mostChildren).map((n) => <option key={n}>{n}</option>)}</select>
             </label>
           </div>
-          <div className="mt-4">
-            <label className={choice}><input type="checkbox" className="mt-1 size-5 shrink-0" checked={room.dining} onChange={(e) => set({ dining: e.target.checked })} /><span><strong>Dining</strong>, {rupees(extras.diningPaise)} a night for this room</span></label>
-            {type.bedding && <label className={choice}><input type="checkbox" className="mt-1 size-5 shrink-0" checked={room.bedding} onChange={(e) => set({ bedding: e.target.checked })} /><span><strong>Extra bedding</strong> for one more person, {rupees(extras.beddingPaise)} a night</span></label>}
-          </div>
+          {type.bedding && <div className="mt-4"><label className={choice}><input type="checkbox" className="mt-1 size-5 shrink-0" checked={room.bedding} onChange={(e) => set({ bedding: e.target.checked })} /><span><strong>Extra bedding</strong> for one more person, {rupees(extras.beddingPaise)} a night</span></label></div>}
           {problem && <p role="alert" className="mt-2 font-semibold text-danger">{problem}</p>}
         </div>
       </fieldset>
     </li>
   );
+}
+
+/** The day a hall is for. Only its free days are offered. */
+function HallChoice({ room, type, problem, onChange, onRemove }: { room: CartRoom; type: TypeOnSale; problem: string | null; onChange: (room: CartRoom) => void; onRemove: () => void }) {
+  const fits = type.freeDays.includes(room.day!);
+  return (
+    <li className="grid gap-x-6 gap-y-4 py-7 sm:grid-cols-[9rem_1fr]">
+      <Picture type={type} />
+      <div className="min-w-0">
+        <button type="button" className="link float-right" onClick={onRemove}>Remove<span className="sr-only"> {type.name}</span></button>
+        <h3 className="font-display text-2xl">{type.name}</h3>
+        <p className="text-muted">{rupees(type.pricePaise)} for the whole hall, for one day.</p>
+        {type.freeDays.length > 0 && (
+          <label className="mt-4 block max-w-sm font-semibold">Which day?
+            <select className="field mt-1 font-normal" value={fits ? room.day : ""} onChange={(e) => onChange({ ...room, day: e.target.value })}>
+              {!fits && <option value="" disabled>Choose a day</option>}
+              {type.freeDays.map((day) => <option key={day} value={day}>{formatDate(day)}</option>)}
+            </select>
+          </label>
+        )}
+        {problem && <p role="alert" className="mt-2 font-semibold text-danger">{problem}</p>}
+      </div>
+    </li>
+  );
+}
+
+function Picture({ type }: { type: TypeOnSale }) {
+  const [photo] = type.photos;
+  return photo ? <Image src={`/photos/${photo.id}`} alt="" width={photo.width} height={photo.height} sizes="9rem" className="hidden aspect-[4/3] w-36 rounded-lg object-cover sm:block" /> : <div className="hidden aspect-[4/3] w-36 rounded-lg bg-sand sm:block" />;
 }
 
 export function Checkout({ today, first, types, extras, payable, siteKey }: Props) {
@@ -99,13 +124,16 @@ export function Checkout({ today, first, types, extras, payable, siteKey }: Prop
 
   const stay = { checkIn: cart.checkIn, checkOut: cart.checkOut };
   const dateProblem = stayProblem(stay.checkIn, stay.checkOut);
-  const nights = dateProblem ? 1 : nightsBetween(stay.checkIn, stay.checkOut);
   const seen = new Map<string, number>();
   const lines = cart.rooms.map((room) => {
     const type = types.find((t) => t.slug === room.slug);
     const nth = (seen.get(room.slug) ?? 0) + 1;
     seen.set(room.slug, nth);
     if (!type) return { room, type, problem: "This room isn't available online any more. Please remove it." };
+    if (type.hall) {
+      const taken = type.freeDays.length ? "Choose a day for the hall. The one you had isn't free, or isn't in your dates." : "The hall is already booked for these dates. Remove it or change the dates.";
+      return { room, type, problem: dateProblem || type.freeDays.includes(room.day!) ? null : taken };
+    }
     const short = nth > type.left ? (type.left ? `Only ${plural(type.left, "room")} of this type left for these dates. Remove one or change the dates.` : "Sold out for these dates. Remove it or change the dates.") : null;
     return { room, type, problem: (!dateProblem && short) || peopleProblem(type, room) };
   });
@@ -116,9 +144,11 @@ export function Checkout({ today, first, types, extras, payable, siteKey }: Prop
   const price = applied && !lost && !dateProblem ? priceStay(prices, stay, applied.terms) : plain;
   const blocked = Boolean(dateProblem) || lines.some((l) => l.problem);
 
+  const beds = cart.rooms.filter((r) => !isHall(r)).length;
+  const { what } = placesIn(cart.rooms.map((r) => ({ hall: isHall(r) })));
   const now = dueNow(price.totalPaise, plan);
   const later = price.totalPaise - now;
-  const choices = priced.map(({ room: { adults, children, bedding, dining }, type }) => ({ typeId: type.id, adults, children, bedding, dining }));
+  const choices = priced.map(({ room: { adults, children, bedding, day }, type }) => ({ typeId: type.id, adults, children, bedding, day }));
   const change = (at: number, room?: CartRoom) => saveCart({ ...cart, rooms: cart.rooms.toSpliced(at, 1, ...(room ? [room] : [])) });
 
   async function applyCoupon() {
@@ -138,7 +168,7 @@ export function Checkout({ today, first, types, extras, payable, siteKey }: Prop
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const { guestName, email, phone, notes } = Object.fromEntries(new FormData(event.currentTarget));
-    if (blocked) return setError(dateProblem ?? "Please fix the room marked in red first.");
+    if (blocked) return setError(dateProblem ?? "Please fix what is marked in red first.");
     if (code.trim() && !applied) return setError("Apply your coupon code or clear it before you continue.");
     if (lost) return setError(`${lost} Remove it to continue.`);
     if (siteKey && !answer) return setError("Wait for the security check to finish, then press the button again.");
@@ -167,26 +197,27 @@ export function Checkout({ today, first, types, extras, payable, siteKey }: Prop
   ];
 
   return (
-    <form onSubmit={submit} className="mt-8 grid gap-12 md:grid-cols-[1.3fr_1fr] md:gap-16">
-      <div className="grid min-w-0 content-start gap-12">
-        <section aria-labelledby="cart-dates">
+    <form onSubmit={submit} className="mt-8 grid gap-6 lg:grid-cols-[1.45fr_1fr] lg:gap-8">
+      <div className="grid min-w-0 content-start gap-6">
+        <section aria-labelledby="cart-dates" className="panel">
           <h2 id="cart-dates" className="text-2xl">Dates</h2>
           <div className="mt-4 grid max-w-md grid-cols-2 gap-4"><StayDates today={today} stay={stay} onChange={(next) => { if (next.checkIn && next.checkOut) saveCart({ ...cart, ...next }); }} /></div>
           <p role="status" className="mt-2 font-semibold text-danger">{dateProblem}</p>
         </section>
 
-        <section aria-labelledby="cart-rooms">
-          <h2 id="cart-rooms" className="text-2xl">Rooms</h2>
+        <section aria-labelledby="cart-rooms" className="panel">
+          <h2 id="cart-rooms" className="text-2xl first-letter:uppercase">{what}</h2>
           <ul className={`divide-y divide-line ${checking ? "opacity-70" : ""}`}>
-            {lines.map(({ room, type, problem }, i) => type
-              ? <RoomChoices key={i} room={room} type={type} number={i + 1} extras={extras} problem={problem} onChange={(next) => change(i, next)} onRemove={() => change(i)} />
+            {lines.map(({ room, type, problem }, i) => type?.hall
+              ? <HallChoice key={i} room={room} type={type} problem={problem} onChange={(next) => change(i, next)} onRemove={() => change(i)} />
+              : type ? <RoomChoices key={i} room={room} type={type} number={i + 1} extras={extras} problem={problem} onChange={(next) => change(i, next)} onRemove={() => change(i)} />
               : <li key={i} className="py-7"><p role="alert" className="font-semibold text-danger">{problem}</p><button type="button" className="link" onClick={() => change(i)}>Remove</button></li>)}
           </ul>
-          {cart.rooms.length < MAX_ROOMS ? <Link className="btn-plain" href={`/rooms?${stayQuery(stay)}`}>Add another room</Link>
+          {beds < MAX_ROOMS ? <Link className="btn-plain" href={`/rooms?${stayQuery(stay)}`}>{beds ? "Add another room" : "Add a room"}</Link>
             : <p>You can book up to {MAX_ROOMS} rooms online. For more, call <a className="link" href={hotel.phones[0].href}>{hotel.phones[0].label}</a>.</p>}
         </section>
 
-        <section aria-labelledby="cart-details" className="grid gap-5">
+        <section aria-labelledby="cart-details" className="panel grid gap-5">
           <h2 id="cart-details" className="text-2xl">Your details</h2>
           <label className="font-semibold">Full name<input className="field mt-1 font-normal" name="guestName" autoComplete="name" required minLength={2} maxLength={100} /></label>
           <label className="font-semibold">Email<input className="field mt-1 font-normal" name="email" type="email" autoComplete="email" required maxLength={200} />
@@ -195,10 +226,10 @@ export function Checkout({ today, first, types, extras, payable, siteKey }: Prop
           <label className="font-semibold">Anything we should know? (optional)<textarea className="field mt-1 font-normal" name="notes" rows={3} maxLength={500} /></label>
         </section>
 
-        <fieldset className="grid gap-3">
-          <legend className="mb-3 font-display text-2xl font-semibold">How would you like to pay?</legend>
+        <fieldset aria-labelledby="cart-pay" className="panel grid gap-3">
+          <h2 id="cart-pay" className="mb-2 text-2xl">How would you like to pay?</h2>
           {plans.map(([value, label, text]) => (
-            <label key={value} className="flex cursor-pointer gap-4 rounded-sm border-2 border-line p-4 has-checked:border-ink has-checked:bg-sand">
+            <label key={value} className="flex cursor-pointer gap-4 rounded-lg border-2 border-line p-4 has-checked:border-rust has-checked:bg-ivory">
               <input type="radio" name="plan" value={value} checked={plan === value} onChange={() => setPlan(value)} className="mt-1 size-5 shrink-0" />
               <span><strong>{label}</strong><span className="block">{text}</span></span>
             </label>
@@ -206,10 +237,10 @@ export function Checkout({ today, first, types, extras, payable, siteKey }: Prop
         </fieldset>
       </div>
 
-      <aside className="self-start bg-sand p-6">
+      <aside className="panel self-start">
         <StaySummary
-          title={plural(cart.rooms.length, "room")} {...stay} price={price} couponCode={applied?.code}
-          rooms={priced.map(({ room, type, prices }, i) => ({ key: String(i), name: type.name, detail: roomDetails(room), paise: nightTotal(prices) * nights }))}
+          title="Your booking" {...stay} price={price} couponCode={applied?.code}
+          rooms={priced.map(({ room, type, prices }, i) => ({ key: String(i), name: type.name, detail: roomDetails({ ...room, hall: type.hall, checkIn: type.freeDays.includes(room.day!) ? room.day : undefined }), paise: dateProblem ? 0 : lineTotal(prices, stay) }))}
           after={[["To pay today", rupees(now)], ...(later ? [["To pay later", rupees(later)] as [string, string]] : [])]}
         />
         <div className="mt-5">
@@ -231,11 +262,11 @@ export function Checkout({ today, first, types, extras, payable, siteKey }: Prop
           By continuing you agree to the <Link className="link" href="/policies/terms">terms</Link>,{" "}
           <Link className="link" href="/policies/booking">booking policy</Link> and{" "}
           <Link className="link" href="/policies/cancellation">cancellation policy</Link>. The{" "}
-          <Link className="link" href="/policies/privacy">privacy policy</Link> says how we use your details. We hold your rooms for {HOLD_MINUTES} minutes while you pay.
+          <Link className="link" href="/policies/privacy">privacy policy</Link> says how we use your details. We hold your booking for {HOLD_MINUTES} minutes while you pay.
         </p>
         {payable && siteKey && <RobotCheck key={round} siteKey={siteKey} onAnswer={setAnswer} />}
         {error && <p role="alert" className="mt-4 font-semibold text-danger">{error}</p>}
-        {payable ? <button className="btn mt-5 w-full" disabled={busy !== ""}>{busy === "booking" ? "Holding your rooms…" : "Continue to payment"}</button>
+        {payable ? <button className="btn mt-5 w-full" disabled={busy !== ""}>{busy === "booking" ? "Holding your booking…" : "Continue to payment"}</button>
           : <p className="mt-5 font-semibold">Online payment isn&apos;t available right now. Please call <a className="link" href={hotel.phones[0].href}>{hotel.phones[0].label}</a> to book.</p>}
       </aside>
     </form>

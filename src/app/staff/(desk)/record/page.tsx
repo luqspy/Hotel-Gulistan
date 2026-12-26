@@ -19,7 +19,7 @@ export default async function ChangeRecord({ searchParams }: PageProps<"/staff/r
     <>
       <h1 className="text-4xl">Change record</h1>
       <p className="mt-3 max-w-xl">What staff did, newest first. Nobody can edit or delete it here.</p>
-      <ul className="mt-8 divide-y divide-line border-y border-line">
+      <ul className="mt-8 divide-y divide-line rounded-xl border border-line bg-white px-5 sm:px-7">
         {rows.map((r) => (
           <li key={r.id} className="grid gap-x-8 gap-y-1 py-3 md:grid-cols-[13rem_1fr]">
             <p className="text-muted">{formatMoment(r.at)}</p>

@@ -23,6 +23,8 @@ export const roomTypes = pgTable(
     children: integer().notNull().default(0),
     /** Whether one extra bedding, for one more person, can be added. */
     bedding: boolean().notNull().default(false),
+    /** A hall, such as the dining hall. It is booked by the day, and nobody sleeps in it. */
+    hall: boolean().notNull().default(false),
     active: boolean().notNull().default(true),
     /** Taken away by staff, but kept because old bookings point to it. */
     removed: boolean().notNull().default(false),
@@ -65,16 +67,18 @@ export const photos = pgTable(
   (t) => [index("photos_type").on(t.typeId)],
 ).enableRLS();
 
-/** Prices that are the same for every room. Always exactly one row. */
+/** Figures that are the same for the whole hotel. Always exactly one row. */
 export const extras = pgTable(
   "extras",
   {
     id: integer().primaryKey().default(1),
-    /** Both are for one room, one night. */
-    diningPaise: integer("dining_paise").notNull().default(120000),
+    /** For one room, one night. */
     beddingPaise: integer("bedding_paise").notNull().default(80000),
+    /** Tax already inside the prices, in hundredths of a percent. 0 until staff enter it. */
+    roomTax: integer("room_tax").notNull().default(0),
+    hallTax: integer("hall_tax").notNull().default(0),
   },
-  (t) => [check("extras_one", sql`${t.id} = 1`), check("extras_prices", sql`${t.diningPaise} > 0 and ${t.beddingPaise} > 0`)],
+  (t) => [check("extras_one", sql`${t.id} = 1`), check("extras_prices", sql`${t.beddingPaise} > 0`), check("extras_tax", sql`${t.roomTax} between 0 and 10000 and ${t.hallTax} between 0 and 10000`)],
 ).enableRLS();
 
 export const customers = pgTable("customers", {
@@ -164,17 +168,15 @@ export const bookedRooms = pgTable(
     /** Empty when staff only wrote down the total number of guests. */
     adults: integer(),
     children: integer(),
-    dining: boolean().notNull().default(false),
     bedding: boolean().notNull().default(false),
     /** Prices for one night when it was booked. 0 when staff agreed a price for the whole booking. */
     roomPaise: integer("room_paise").notNull().default(0),
-    diningPaise: integer("dining_paise").notNull().default(0),
     beddingPaise: integer("bedding_paise").notNull().default(0),
     checkIn: date("check_in").notNull(),
     checkOut: date("check_out").notNull(),
     status: text({ enum: ["held", "confirmed", "expired", "cancelled"] }).notNull(),
   },
-  (t) => [index("booked_rooms_booking").on(t.bookingId), check("booked_rooms_prices", sql`${t.roomPaise} >= 0 and ${t.diningPaise} >= 0 and ${t.beddingPaise} >= 0`)],
+  (t) => [index("booked_rooms_booking").on(t.bookingId), check("booked_rooms_prices", sql`${t.roomPaise} >= 0 and ${t.beddingPaise} >= 0`)],
 ).enableRLS();
 
 /** Every payment order we open, whether or not it is ever paid. */
@@ -262,6 +264,21 @@ export const staffSessions = pgTable("staff_sessions", {
   staffId: uuid("staff_id").notNull().references(() => staff.id),
   expiresAt: at("expires_at").notNull(),
 }).enableRLS();
+
+/** Money the hotel made outside the bookings here, such as meals, or the daily totals from the 2026 spreadsheet. */
+export const sales = pgTable(
+  "sales",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    day: date().notNull(),
+    /** hall: the dining hall and food, which has its own tax rate. */
+    kind: text({ enum: ["room", "hall"] }).notNull(),
+    amountPaise: integer("amount_paise").notNull(),
+    note: text().notNull().default(""),
+    createdAt: at("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("sales_day").on(t.day), check("sales_amount", sql`${t.amountPaise} > 0`)],
+).enableRLS();
 
 /** Who changed what. The site only ever adds to this. */
 export const auditLog = pgTable(

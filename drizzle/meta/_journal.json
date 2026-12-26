@@ -57,6 +57,13 @@
       "when": 1798288957571,
       "tag": "0007_room_types",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798291529000,
+      "tag": "0008_hall_and_sales",
+      "breakpoints": true
     }
   ]
 }

@@ -1,14 +1,15 @@
 import { eq } from "drizzle-orm";
 import { beforeAll, beforeEach, expect, test } from "vitest";
 import { openLocal, type Db } from "@/db";
-import { bookedRooms, bookings, coupons, customers, emails, extras, payments, rooms, roomTypes, type RoomType } from "@/db/schema";
+import { bookedRooms, bookings, coupons, customers, emails, extras, payments, rooms, roomTypes, sales, type RoomType } from "@/db/schema";
 import {
   addPayment, cancelBooking, claimRefund, confirmPayment, createStaffBooking, createWebBooking, findByToken,
   finishRefund, firstPayment, moveRoom, quote, releaseHold, type WebBooking,
 } from "@/lib/bookings";
 import { stayProblem } from "@/lib/dates";
-import { freeRooms } from "@/lib/catalogue";
+import { availability, freeRooms } from "@/lib/catalogue";
 import { nightly, peopleProblem, priceStay, type Choice } from "@/lib/pricing";
+import { salesByDay, taxOf, unpriced } from "@/lib/sales";
 import { keptOf, refundShare, shareOf } from "@/lib/refunds";
 
 let db: Db;
@@ -20,8 +21,8 @@ const stay = { checkIn: "2027-03-10", checkOut: "2027-03-12" }; // two nights at
 const free = async (checkIn: string, checkOut: string, at = now) =>
   (await freeRooms(db, { checkIn, checkOut }, at)).some((r) => r.id === roomId);
 
-const pick = (n = 0, over: Partial<Choice> = {}): Choice => ({ typeId: types[n].id, adults: 2, children: 0, bedding: false, dining: false, ...over });
-const priceOf = (list: Choice[]) => list.map((c) => nightly(types.find((t) => t.id === c.typeId)!, c, { diningPaise: 120000, beddingPaise: 80000 }));
+const pick = (n = 0, over: Partial<Choice> = {}): Choice => ({ typeId: types[n].id, adults: 2, children: 0, bedding: false, ...over });
+const priceOf = (list: Choice[]) => list.map((c) => nightly(types.find((t) => t.id === c.typeId)!, c, { beddingPaise: 80000 }));
 const guest = (over: Partial<WebBooking> = {}): WebBooking => {
   const input = { rooms: [pick()], ...stay, guestName: "Test <Guest>", email: "guest@example.com", phone: "+91 99999 99999", plan: "full" as const, ...over };
   return { ...input, expectedPaise: over.expectedPaise ?? priceStay(priceOf(input.rooms), input).totalPaise };
@@ -76,7 +77,7 @@ test("a stay blocks its nights but not the check-out day, and only its own room"
   expect(await free("2027-03-11", "2027-03-13")).toBe(false);
   expect(await free("2027-03-12", "2027-03-13")).toBe(true);
   expect(await free("2027-03-08", "2027-03-10")).toBe(true);
-  expect((await freeRooms(db, stay, now)).map((r) => r.number)).toEqual(["S2", "S3"]);
+  expect((await freeRooms(db, stay, now)).map((r) => r.number)).toEqual(["S2", "S3", "S4"]);
 });
 
 test("holds end by themselves or when released, and the room can be booked again", async () => {
@@ -307,26 +308,84 @@ test("stay dates are checked against the date in Srinagar", () => {
 test("several rooms in one booking: each is priced with its own extras, and all are held or none", async () => {
   const [extra] = await db.insert(rooms).values({ number: "S9", typeId: types[0].id, sort: 9 }).returning();
   try {
-    const two = [pick(0, { dining: true }), pick(0), pick(1, { adults: 3, bedding: true })];
+    const two = [pick(0), pick(0), pick(1, { adults: 3, bedding: true })];
     const b = await hold("o1", now, { rooms: two });
-    // Two nights of 3,000 + 1,200 dining, 3,000, and 2,200 + 800 bedding.
-    expect([b.totalPaise, b.guests]).toEqual([(420000 + 300000 + 300000) * 2, 7]);
+    // Two nights of 3,000, 3,000, and 2,200 + 800 bedding.
+    expect([b.totalPaise, b.guests]).toEqual([(300000 + 300000 + 300000) * 2, 7]);
     const found = (await findByToken(db, b.token))!;
-    expect(found.rooms.map((r) => [r.number, r.dining, r.bedding, r.diningPaise, r.beddingPaise])).toEqual([["S1", true, false, 120000, 0], ["S9", false, false, 0, 0], ["S2", false, true, 0, 80000]]);
+    expect(found.rooms.map((r) => [r.number, r.bedding, r.beddingPaise])).toEqual([["S1", false, 0], ["S9", false, 0], ["S2", true, 80000]]);
     // S3 is free, but the other type isn't, so nothing at all is held.
     await expect(hold("o2", now, { rooms: [pick(2), pick(0)] })).rejects.toThrow(/just taken/);
-    expect((await freeRooms(db, stay, now)).map((r) => r.number)).toEqual(["S3"]);
+    expect((await freeRooms(db, stay, now)).map((r) => r.number)).toEqual(["S3", "S4"]);
     await confirmPayment(db, "o1", "p1", later(1));
     const mail = await db.select().from(emails);
     const to = (who: string) => mail.find((e) => e.kind === `${who}-confirmed`)!.text;
-    expect(to("guest")).toContain("Room 1: Sample Deluxe, 2 adults, dining");
+    expect(to("guest")).toContain("Room 1: Sample Deluxe, 2 adults");
     expect(to("guest")).not.toMatch(/S1|S2|S9/); // guests never see room numbers
-    expect(to("staff")).toContain("Room 1: S1 Sample Deluxe, 2 adults, dining");
+    expect(to("staff")).toContain("Room 1: S1 Sample Deluxe, 2 adults");
     await cancelBooking(db, b.id, 0);
-    expect(await freeRooms(db, stay, now)).toHaveLength(4);
+    expect(await freeRooms(db, stay, now)).toHaveLength(5);
   } finally {
     await clear();
     await db.delete(rooms).where(eq(rooms.id, extra.id));
+  }
+});
+
+test("a hall is booked for one day of the stay: priced once, and free for others on the other days", async () => {
+  const long = { checkIn: "2027-03-10", checkOut: "2027-03-13" };
+  const b = await hold("o1", now, { ...long, rooms: [pick(0), pick(3, { day: "2027-03-11" })] });
+  expect([b.totalPaise, b.guests]).toEqual([300000 * 3 + 120000, 2]);
+  const freeDays = async () => (await availability(db, long, now)).find((t) => t.hall)!.freeDays;
+  expect(await freeDays()).toEqual(["2027-03-10", "2027-03-12"]);
+  await confirmPayment(db, "o1", "p1", later(1));
+  await expect(hold("o2", now, { ...long, rooms: [pick(3, { day: "2027-03-11" })] })).rejects.toThrow(/just taken/);
+  await expect(hold("o2", now, { ...long, rooms: [pick(3, { day: "2027-03-13" })] })).rejects.toThrow(/day during your stay/);
+  await expect(hold("o2", now, { ...long, rooms: [pick(3)] })).rejects.toThrow(/day during your stay/);
+  await expect(hold("o2", now, { ...long, rooms: [pick(3, { day: "2027-03-10" }), pick(3, { day: "2027-03-12" })] })).rejects.toThrow(/one day/);
+  // Only the hall: the booking is for that day alone.
+  const only = await hold("o2", now, { ...long, rooms: [pick(3, { day: "2027-03-12" })] });
+  expect([only.checkIn, only.checkOut, only.totalPaise, only.guests]).toEqual(["2027-03-12", "2027-03-13", 120000, 0]);
+  await expect(createStaffBooking(db, { ...long, roomIds: [(await findByToken(db, only.token))!.rooms[0].roomId], guests: 1, guestName: "Desk", hallDay: "2027-03-12" })).rejects.toThrow(/just taken/);
+  const [mail] = (await db.select().from(emails)).filter((e) => e.kind === "guest-confirmed");
+  expect(mail.text).toContain("Hall: Sample Dining Hall, Thu, 11 Mar, 2027");
+  const room = (await findByToken(db, b.token))!.rooms.find((r) => r.hall)!;
+  await expect(moveRoom(db, room.id, (await db.select().from(rooms).where(eq(rooms.number, "S2")))[0].id, now)).rejects.toThrow(/one room to another/);
+  await cancelBooking(db, b.id, 0);
+  expect(await freeDays()).toEqual(["2027-03-10", "2027-03-11"]);
+});
+
+test("a hall day paid for late is only kept if that day is still free", async () => {
+  const long = { checkIn: "2027-03-10", checkOut: "2027-03-13" };
+  await hold("o1", now, { ...long, rooms: [pick(0), pick(3, { day: "2027-03-11" })] });
+  await hold("o2", later(20), { ...long, rooms: [pick(3, { day: "2027-03-12" })] });
+  expect((await confirmPayment(db, "o1", "p1", later(21)))?.status).toBe("paid");
+  await hold("o3", later(21), { ...long, rooms: [pick(3, { day: "2027-03-10" })] });
+  await hold("o4", later(60), { ...long, rooms: [pick(3, { day: "2027-03-10" })] });
+  expect((await confirmPayment(db, "o3", "p3", later(61)))?.status).toBe("refund_due");
+});
+
+test("sales count each night as it happens, share a total by price, and leave out what was cancelled", async () => {
+  await addCoupon({ value: 50 });
+  await hold("o1", now, { checkIn: "2027-03-31", checkOut: "2027-04-02", rooms: [pick(0), pick(3, { day: "2027-04-01" })], couponCode: "WINTER", expectedPaise: 360000 });
+  await confirmPayment(db, "o1", "p1", later(1));
+  const s2 = (await db.select().from(rooms).where(eq(rooms.number, "S2")))[0].id;
+  await createStaffBooking(db, { roomIds: [s2], checkIn: "2027-04-01", checkOut: "2027-04-03", guests: 1, guestName: "Desk", totalPaise: 100000 });
+  const gone = await createStaffBooking(db, { roomIds: [s2], checkIn: "2027-04-03", checkOut: "2027-04-04", guests: 1, guestName: "Gone", totalPaise: 700000 });
+  await cancelBooking(db, gone.id, 0);
+  await createStaffBooking(db, { roomIds: [s2], checkIn: "2027-04-04", checkOut: "2027-04-05", guests: 1, guestName: "Unpriced" });
+  await db.insert(sales).values([{ day: "2027-04-02", kind: "hall", amountPaise: 45000 }, { day: "2027-05-01", kind: "room", amountPaise: 1 }]);
+  try {
+    const found = await salesByDay(db, "2027-03-01", "2027-04-30");
+    expect([...found]).toEqual([
+      ["2027-03-31", { roomPaise: 150000, hallPaise: 0 }], ["2027-04-01", { roomPaise: 200000, hallPaise: 60000 }], ["2027-04-02", { roomPaise: 50000, hallPaise: 45000 }],
+    ]);
+    // The same whichever part of the stay is asked about.
+    expect((await salesByDay(db, "2027-04-01", "2027-04-01")).get("2027-04-01")).toEqual({ roomPaise: 200000, hallPaise: 60000 });
+    expect((await unpriced(db, "2027-04-01", "2027-04-30")).map((b) => b.guestName)).toEqual(["Unpriced"]);
+    // 5% inside 1,050 is 50, and 18% inside 1,180 is 180.
+    expect(taxOf({ roomPaise: 105000, hallPaise: 118000 }, { roomTax: 500, hallTax: 1800 })).toBe(23000);
+  } finally {
+    await db.delete(sales);
   }
 });
 
@@ -350,22 +409,22 @@ test("a late payment gets another room of the same type when the first one has g
 });
 
 test("who fits in a room, with children and extra bedding", () => {
-  const triple = { name: "Triple", pricePaise: 1, adults: 3, children: 2, bedding: true };
-  const standard = { name: "Standard", pricePaise: 1, adults: 2, children: 1, bedding: false };
+  const triple = { name: "Triple", pricePaise: 1, adults: 3, children: 2, bedding: true, hall: false };
+  const standard = { name: "Standard", pricePaise: 1, adults: 2, children: 1, bedding: false, hall: false };
   const fits = (type: typeof triple, adults: number, children: number, bedding = false) => peopleProblem(type, { adults, children, bedding }) === null;
   expect([fits(standard, 2, 1), fits(standard, 1, 2), fits(standard, 3, 0), fits(standard, 2, 2), fits(standard, 0, 1), fits(standard, 2, 0, true)]).toEqual([true, true, false, false, false, false]);
   expect([fits(triple, 3, 2), fits(triple, 4, 0), fits(triple, 4, 2, true), fits(triple, 5, 0, true), fits(triple, 3, 4, true)]).toEqual([true, false, true, false, false]);
 });
 
-test("changing the dining price affects new bookings only, and an old page is told", async () => {
-  const first = await hold("o1", now, { rooms: [pick(0, { dining: true })] });
-  await db.update(extras).set({ diningPaise: 150000 });
+test("changing the bedding price affects new bookings only, and an old page is told", async () => {
+  const first = await hold("o1", now, { rooms: [pick(1, { bedding: true })] });
+  await db.update(extras).set({ beddingPaise: 100000 });
   try {
-    await expect(hold("o2", now, { rooms: [pick(1, { dining: true })] })).rejects.toThrow(/price has changed/);
+    await expect(hold("o2", now, { checkIn: "2027-05-01", checkOut: "2027-05-02", rooms: [pick(1, { bedding: true })] })).rejects.toThrow(/price has changed/);
     expect((await confirmPayment(db, "o1", "p1", later(1)))?.status).toBe("paid");
-    expect((await findByToken(db, first.token))!.rooms[0].diningPaise).toBe(120000);
+    expect((await findByToken(db, first.token))!.rooms[0].beddingPaise).toBe(80000);
   } finally {
-    await db.update(extras).set({ diningPaise: 120000 });
+    await db.update(extras).set({ beddingPaise: 80000 });
   }
 });
 

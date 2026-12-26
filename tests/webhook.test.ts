@@ -19,7 +19,7 @@ beforeAll(async () => {
   (globalThis as unknown as { gulistanDb: Promise<Db> }).gulistanDb = Promise.resolve(db);
   const [room] = await db.select().from(roomTypes).orderBy(roomTypes.sort).limit(1);
   const booking = await createWebBooking(db, {
-    rooms: [{ typeId: room.id, adults: 1, children: 0, bedding: false, dining: false }], checkIn: "2027-03-10", checkOut: "2027-03-11", guestName: "Webhook test",
+    rooms: [{ typeId: room.id, adults: 1, children: 0, bedding: false }], checkIn: "2027-03-10", checkOut: "2027-03-11", guestName: "Webhook test",
     email: "guest@example.com", plan: "advance", expectedPaise: room.pricePaise,
   });
   token = booking.token;

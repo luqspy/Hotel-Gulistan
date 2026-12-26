@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { getDb, type Db } from "@/db";
-import { bookedRooms, bookings, coupons, emails, extras, payments, photos, rooms, roomTypes, type Coupon, type Staff } from "@/db/schema";
+import { bookedRooms, bookings, coupons, emails, extras, payments, photos, rooms, roomTypes, sales, type Coupon, type Staff } from "@/db/schema";
 import { BookingError, cancelBooking, claimRefund, createClosure, createStaffBooking, editBooking, finishRefund, linesFor, moveRoom, recordDeskPayment, settleDeskRefund, voidDeskPayment } from "@/lib/bookings";
 import { addDays, formatDate, isDate, stayProblem, today } from "@/lib/dates";
 import { deliver } from "@/lib/email";
@@ -14,7 +14,7 @@ import { refundPayment } from "@/lib/payments";
 import { REFUND_SHARES, refundOf, type RefundShare } from "@/lib/refunds";
 import { getExtras } from "@/lib/catalogue";
 import { webPhoto } from "@/lib/photo";
-import { roomNumbers } from "@/lib/rooms";
+import { per, roomNumbers } from "@/lib/rooms";
 import { record, requireStaff } from "@/lib/staff";
 import { methods } from "@/lib/status";
 
@@ -193,6 +193,7 @@ const NewBooking = z.object({
   checkIn: z.string(),
   checkOut: z.string(),
   guests: z.coerce.number().int().min(1).max(20),
+  hallDay: maybe(10),
   guestName: z.string().trim().min(2, "Enter the guest's name.").max(100),
   phone: maybe(25),
   notes: maybe(500),
@@ -211,7 +212,7 @@ export async function addBooking(_: FormState, form: FormData): Promise<FormStat
   let id = "";
   const result = await attempt(async () => {
     await (await getDb()).transaction(async (tx) => {
-      const booking = await createStaffBooking(tx as unknown as Db, { ...input, roomIds: roomIds.data, dining: form.get("dining") === "on", bedding: form.get("bedding") === "on", totalPaise: total });
+      const booking = await createStaffBooking(tx as unknown as Db, { ...input, roomIds: roomIds.data, bedding: form.get("bedding") === "on", totalPaise: total });
       id = booking.id;
       await record(tx, person, "Added a booking", `${booking.reference}, ${roomNumbers(await linesFor(tx, [id]))}, ${formatDate(booking.checkIn)} to ${formatDate(booking.checkOut)}${total ? `, ${rupees(total)}` : ""}`, id);
     });
@@ -302,8 +303,9 @@ export async function saveType(_: FormState, form: FormData): Promise<FormState>
       const taken = new Set((await tx.select({ slug: roomTypes.slug }).from(roomTypes)).map((t) => t.slug));
       let slug = base;
       for (let n = 2; taken.has(slug); n++) slug = `${base}-${n}`;
-      await tx.insert(roomTypes).values({ ...values, slug });
-      return record(tx, person, `Added room type ${values.name}`, `${rupees(values.pricePaise)} a night`);
+      const hall = form.get("hall") === "on"; // Fixed from the start: its bookings are for a day, not a night.
+      await tx.insert(roomTypes).values({ ...values, slug, hall });
+      return record(tx, person, `Added room type ${values.name}`, `${rupees(values.pricePaise)} ${per({ hall })}`);
     }
     const [old] = await tx.select().from(roomTypes).where(eq(roomTypes.id, id.data)).for("update");
     if (!old) return;
@@ -362,12 +364,14 @@ export async function saveRoom(_: FormState, form: FormData): Promise<FormState>
       }
       const [old] = await tx.select().from(rooms).where(eq(rooms.id, id.data)).for("update");
       if (!old) return;
+      if (types.get(old.typeId)?.hall !== type.hall) throw new BookingError("A hall can't become a room, or a room a hall.");
       await tx.update(rooms).set(values).where(eq(rooms.id, id.data));
       const detail = changes([["number", old.number, values.number], ["type", types.get(old.typeId)?.name, type.name], ["on the website", old.active ? "yes" : "no", values.active ? "yes" : "no"]]);
       if (detail) await record(tx, person, `Changed room ${old.number}`, detail);
     });
   } catch (error) {
     if (isDuplicate(error)) return { error: `There is already a room ${values.number}.` };
+    if (error instanceof BookingError) return { error: error.message };
     throw error;
   }
   refreshSite();
@@ -394,22 +398,73 @@ export async function removeRoom(_: FormState, form: FormData): Promise<FormStat
   return result;
 }
 
-const ExtrasForm = z.object({ dining: rupeeAmount, bedding: rupeeAmount });
+const ExtrasForm = z.object({ bedding: rupeeAmount });
 
 export async function saveExtras(_: FormState, form: FormData): Promise<FormState> {
   const person = await requireStaff("manager");
   const parsed = ExtrasForm.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { error: parsed.error.issues[0].message };
-  const { dining: diningPaise, bedding: beddingPaise } = parsed.data;
+  const { bedding: beddingPaise } = parsed.data;
   await (await getDb()).transaction(async (tx) => {
     const old = await getExtras(tx);
-    await tx.update(extras).set({ diningPaise, beddingPaise });
-    const detail = changes([["dining", rupees(old.diningPaise), rupees(diningPaise)], ["extra bedding", rupees(old.beddingPaise), rupees(beddingPaise)]]);
-    if (detail) await record(tx, person, "Changed prices for extras", detail);
+    await tx.update(extras).set({ beddingPaise });
+    const detail = changes([["extra bedding", rupees(old.beddingPaise), rupees(beddingPaise)]]);
+    if (detail) await record(tx, person, "Changed the price of extra bedding", detail);
   });
   refresh();
   refreshSite();
-  return { done: "Saved. New bookings use these prices." };
+  return { done: "Saved. New bookings use this price." };
+}
+
+const taxRate = z.coerce.number("Enter a rate.").min(0).max(100, "Enter a rate up to 100%.").transform((v) => Math.round(v * 100));
+
+/** Only changes how the sales page splits its figures. Guests' prices stay the same. */
+export async function saveTax(_: FormState, form: FormData): Promise<FormState> {
+  const person = await requireStaff("manager");
+  const parsed = z.object({ room: taxRate, hall: taxRate }).safeParse(Object.fromEntries(form));
+  if (!parsed.success) return { error: parsed.error.issues[0].message };
+  const { room: roomTax, hall: hallTax } = parsed.data;
+  await (await getDb()).transaction(async (tx) => {
+    const old = await getExtras(tx);
+    await tx.update(extras).set({ roomTax, hallTax });
+    const percent = (rate: number) => `${rate / 100}%`;
+    const detail = changes([["rooms", percent(old.roomTax), percent(roomTax)], ["dining hall and food", percent(old.hallTax), percent(hallTax)]]);
+    if (detail) await record(tx, person, "Changed the tax rates", detail);
+  });
+  refresh();
+  return { done: "Saved." };
+}
+
+const SaleForm = z.object({
+  day: z.string().refine((d) => isDate(d) && d <= today() && d >= "2020-01-01", "Choose a day up to today."),
+  kind: z.enum(["room", "hall"]), amount: rupeeAmount, note: z.string().trim().max(200),
+});
+
+export async function addSale(_: FormState, form: FormData): Promise<FormState> {
+  const person = await requireStaff("manager");
+  const parsed = SaleForm.safeParse(Object.fromEntries(form));
+  if (!parsed.success) return { error: parsed.error.issues[0].message };
+  const { amount: amountPaise, ...sale } = parsed.data;
+  await (await getDb()).transaction(async (tx) => {
+    await tx.insert(sales).values({ ...sale, amountPaise });
+    await record(tx, person, "Added a sale", `${rupees(amountPaise)} on ${formatDate(sale.day)}${sale.note ? `, ${sale.note}` : ""}`);
+  });
+  refresh();
+  return { done: `${rupees(amountPaise)} added.` };
+}
+
+export async function removeSale(_: FormState, form: FormData): Promise<FormState> {
+  const person = await requireStaff("manager");
+  const id = idOf(form);
+  if (!id.success) return missing;
+  return attempt(async () => {
+    await (await getDb()).transaction(async (tx) => {
+      const [sale] = await tx.delete(sales).where(eq(sales.id, id.data)).returning();
+      if (!sale) throw new BookingError(missing.error);
+      await record(tx, person, "Removed a sale", `${rupees(sale.amountPaise)} on ${formatDate(sale.day)}${sale.note ? `, ${sale.note}` : ""}`);
+    });
+    return { done: "Removed." };
+  });
 }
 
 const MAX_PHOTOS = 12;
