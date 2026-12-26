@@ -2,11 +2,12 @@ import { asc, count, eq, inArray } from "drizzle-orm";
 import Link from "next/link";
 import { BookingFilters } from "@/components/booking-filters";
 import { getDb } from "@/db";
-import { bookings, emails, payments, rooms } from "@/db/schema";
+import { bookings, emails, payments } from "@/db/schema";
 import { formatDate, today } from "@/lib/dates";
-import { snapshot } from "@/lib/desk";
+import { listRooms, snapshot } from "@/lib/desk";
 import { plural, rupees } from "@/lib/format";
 import { refundOf } from "@/lib/refunds";
+import { guestText, roomNumbers } from "@/lib/rooms";
 import { can, requireStaff } from "@/lib/staff";
 import { retryEmails } from "../actions";
 
@@ -35,11 +36,12 @@ function Coming({ title, rows, date, empty }: { title: string; rows: Coming; dat
       <h2 className="text-2xl">{title}</h2>
       {!rows.length && <p className="mt-3">{empty}</p>}
       <ul className="mt-3 divide-y divide-line">
-        {rows.map(({ booking: b, room, paidPaise }) => (
+        {rows.map(({ booking: b, rooms, paidPaise }) => (
           <li key={b.id} className="flex items-start justify-between gap-4 py-3">
             <div className="min-w-0">
               <Link className="link break-words" href={`/staff/bookings/${b.id}`}>{b.guestName}</Link>
-              <p>Room {room.number}, {plural(b.guests, "guest")}</p>
+              <p>{roomNumbers(rooms)}, {guestText(b.guests)}</p>
+              {rooms.some((r) => r.dining) && <p>Dining: {rooms.filter((r) => r.dining).map((r) => r.number).join(", ")}</p>}
               {b.totalPaise > paidPaise && <p className="font-semibold">{rupees(b.totalPaise - paidPaise)} to collect</p>}
             </div>
             <p className="shrink-0 text-right">{b[date] === today() ? <strong>Today</strong> : formatDate(b[date])}</p>
@@ -59,7 +61,7 @@ export default async function Dashboard() {
     db.select({ payment: payments, booking: bookings }).from(payments).innerJoin(bookings, eq(payments.bookingId, bookings.id))
       .where(inArray(payments.status, ["refund_due", "refund_pending", "refund_failed"])).orderBy(asc(payments.createdAt)).limit(100),
     db.select({ n: count() }).from(emails).where(inArray(emails.status, ["pending", "failed"])),
-    db.select({ number: rooms.number, name: rooms.name }).from(rooms).orderBy(asc(rooms.sort), asc(rooms.number)),
+    listRooms(db),
   ]);
   const states = { refund_due: "to refund", refund_failed: "refund failed", refund_pending: "being processed by Razorpay" } as Record<string, string>;
 

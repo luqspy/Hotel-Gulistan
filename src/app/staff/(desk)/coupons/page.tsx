@@ -1,9 +1,11 @@
-import { asc, count, eq } from "drizzle-orm";
+import { asc, count, desc, eq, isNotNull, isNull } from "drizzle-orm";
+import Link from "next/link";
 import { ActionForm } from "@/components/action-form";
 import { getDb } from "@/db";
-import { bookings, coupons as couponTable, type Coupon } from "@/db/schema";
+import { bookings, coupons as couponTable, customers, type Coupon } from "@/db/schema";
 import { formatDate, today } from "@/lib/dates";
 import { plural, rupees } from "@/lib/format";
+import { NEXT_STAY } from "@/lib/hotel";
 import { ADVANCE_PERCENT } from "@/lib/pricing";
 import { requireStaff } from "@/lib/staff";
 import { deleteCoupon, saveCoupon } from "../../actions";
@@ -31,8 +33,10 @@ function CouponForm({ coupon: c }: { coupon?: Coupon }) {
 export default async function Coupons() {
   await requireStaff("manager");
   const db = await getDb();
-  const [coupons, used] = await Promise.all([
-    db.select().from(couponTable).orderBy(asc(couponTable.code)),
+  const [coupons, thanks, [sent], used] = await Promise.all([
+    db.select().from(couponTable).where(isNull(couponTable.bookingId)).orderBy(asc(couponTable.code)),
+    db.select({ coupon: couponTable, email: customers.email }).from(couponTable).innerJoin(customers, eq(couponTable.customerId, customers.id)).where(isNotNull(couponTable.bookingId)).orderBy(desc(couponTable.createdAt)).limit(100),
+    db.select({ n: count() }).from(couponTable).where(isNotNull(couponTable.bookingId)),
     db.select({ id: bookings.couponId, n: count() }).from(bookings).where(eq(bookings.status, "confirmed")).groupBy(bookings.couponId),
   ]);
   const uses = new Map(used.map((u) => [u.id, u.n]));
@@ -55,6 +59,23 @@ export default async function Coupons() {
       </div>
       <h2 className="mt-12 text-2xl">Add a coupon</h2>
       <CouponForm key={coupons.length} />
+      <section className="mt-12 border-t border-line pt-8">
+        <h2 className="text-2xl">Next-stay coupons</h2>
+        <p className="mt-2 max-w-xl">Every guest who pays on the website gets one automatically: {NEXT_STAY.percent}% off, once, with the same email address, on a booking made within {NEXT_STAY.days} days of leaving. {plural(sent.n, "coupon")} sent so far.</p>
+        {thanks.length > 0 && (
+          <details className="mt-3">
+            <summary className="link py-2">{sent.n > thanks.length ? `Show the latest ${thanks.length}` : "Show them"}</summary>
+            <ul className="mt-2 divide-y divide-line border-y border-line">
+              {thanks.map(({ coupon: c, email }) => (
+                <li key={c.id} className="flex flex-wrap justify-between gap-x-8 py-3">
+                  <span className="min-w-0 break-words"><strong>{c.code}</strong> · <Link className="link" href={`/staff/bookings/${c.bookingId}`}>{email}</Link></span>
+                  <span className="text-muted">{uses.get(c.id) ? "Used" : !c.active ? "Switched off, booking cancelled" : `${c.expiresOn! < today() ? "Expired" : "Until"} ${formatDate(c.expiresOn!)}`}</span>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+      </section>
     </>
   );
 }

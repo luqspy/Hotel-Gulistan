@@ -11,6 +11,10 @@ import { refundOf } from "@/lib/refunds";
 import { rupees } from "@/lib/format";
 import { hotel } from "@/lib/hotel";
 import { paymentsReady, testKeys } from "@/lib/payments";
+import { cartText } from "@/lib/cart";
+import { formatDate, nightsBetween } from "@/lib/dates";
+import { nightTotal } from "@/lib/pricing";
+import { roomDetails, roomNames } from "@/lib/rooms";
 import { signOut } from "../../account/actions";
 import { PayPanel } from "./pay-panel";
 
@@ -27,11 +31,13 @@ export default async function BookingPage({ params }: PageProps<"/booking/[token
     if (await currentCustomer(db)) notFound();
     redirect(`/account/login?next=${encodeURIComponent(`/booking/${token}`)}`);
   }
-  const { booking: b, room, payments, paidPaise, balancePaise } = found;
+  const { booking: b, rooms, nextCoupon, payments, paidPaise, balancePaise } = found;
   const expires = b.holdExpiresAt?.getTime() ?? 0;
   const secondsLeft = Math.floor((expires - new Date().getTime()) / 1000);
   const ready = paymentsReady();
-  const title = `Room ${room.number}, ${room.name}`;
+  const title = roomNames(rooms);
+  const room = rooms.length > 1 ? "rooms" : "room";
+  const nights = nightsBetween(b.checkIn, b.checkOut);
   const first = payments.find((p) => p.kind !== "balance");
   const payable = b.status === "held" && secondsLeft > 0 && first && ready;
   const owed = payments.filter((p) => ["refund_due", "refund_pending", "refund_failed"].includes(p.status));
@@ -42,6 +48,7 @@ export default async function BookingPage({ params }: PageProps<"/booking/[token
   const lost = b.status === "expired" && (owed.length > 0 || refunded);
   const shared = {
     token: b.token, testMode: testKeys(), razorpayKey: process.env.RAZORPAY_KEY_ID ?? "", description: `${title}, ${b.reference}`,
+    cart: cartText({ ...b, rooms: rooms.map((r) => ({ slug: r.slug, adults: r.adults ?? 2, children: r.children ?? 0, bedding: r.bedding, dining: r.dining })) }),
     prefill: { name: b.guestName, email: b.email ?? "", contact: b.phone ?? "" },
   };
   const lines: Line[] =
@@ -55,12 +62,12 @@ export default async function BookingPage({ params }: PageProps<"/booking/[token
         <div className="flex flex-col items-start">
           {b.status === "confirmed" && (
             <>
-              <h1 className="text-4xl md:text-5xl">{balancePaise > 0 ? "Your room is reserved" : "Your stay is booked"}</h1>
+              <h1 className="text-4xl md:text-5xl">{balancePaise > 0 ? `Your ${room} ${rooms.length > 1 ? "are" : "is"} reserved` : "Your stay is booked"}</h1>
               <p className="mt-5 text-lg">Your booking reference is <strong className="whitespace-nowrap">{b.reference}</strong>.{b.email && <> We&apos;re sending a confirmation to {b.email}.</>}</p>
               {balancePaise > 0 && (
                 <section aria-labelledby="balance" className="mt-8 self-stretch border-y border-line py-7">
                   <h2 id="balance" className="text-2xl">{rupees(balancePaise)} left to pay</h2>
-                  <p className="mt-2 max-w-lg">Your {rupees(paidPaise)} advance is paid and the room is yours. You can pay the rest here, or in cash at the hotel on the day you arrive.</p>
+                  <p className="mt-2 max-w-lg">Your {rupees(paidPaise)} advance is paid and the {room} {rooms.length > 1 ? "are" : "is"} yours. You can pay the rest here, or in cash at the hotel on the day you arrive.</p>
                   {!ready ? <p className="mt-3">Online payment isn&apos;t available right now. Please call <Phones />.</p>
                     : <PayPanel {...shared} amountPaise={balancePaise} failure={payments.find((p) => p.kind === "balance" && p.status === "created" && p.failure)?.failure} />}
                 </section>
@@ -72,9 +79,9 @@ export default async function BookingPage({ params }: PageProps<"/booking/[token
           )}
           {payable && (
             <>
-              <h1 className="text-4xl md:text-5xl">{b.plan === "advance" ? "Pay the advance to reserve your room" : "Pay to confirm your room"}</h1>
+              <h1 className="text-4xl md:text-5xl">{b.plan === "advance" ? `Pay the advance to reserve your ${room}` : `Pay to confirm your ${room}`}</h1>
               <p className="mt-5 text-lg">
-                It&apos;s held for you until{" "}
+                {rooms.length > 1 ? "They are" : "It is"} held for you until{" "}
                 <strong>{new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit", timeZone: hotel.timeZone }).format(expires)}</strong> Srinagar time.
               </p>
               <PayPanel {...shared} orderId={first.orderId ?? undefined} failure={first.failure} amountPaise={first.amountPaise} secondsLeft={secondsLeft} />
@@ -82,7 +89,7 @@ export default async function BookingPage({ params }: PageProps<"/booking/[token
           )}
           {["held", "expired"].includes(b.status) && !payable && !lost && (
             <>
-              <h1 className="text-4xl md:text-5xl">This room is no longer held</h1>
+              <h1 className="text-4xl md:text-5xl">{rooms.length > 1 ? "These rooms are" : "This room is"} no longer held</h1>
               <p className="mt-5 text-lg">If you haven&apos;t paid, nothing was charged. You can search again.</p>
               <p className="mt-3">If you did pay, this page will update once the payment reaches us. Questions? Call <Phones />.</p>
               <div className="mt-8"><Link className="btn" href="/rooms">Search again</Link></div>
@@ -90,10 +97,16 @@ export default async function BookingPage({ params }: PageProps<"/booking/[token
           )}
           {lost && (
             <>
-              <h1 className="text-4xl md:text-5xl">We couldn&apos;t confirm your room</h1>
+              <h1 className="text-4xl md:text-5xl">We couldn&apos;t confirm your booking</h1>
               <p className="mt-5 text-lg">We received your payment, but by then we could no longer keep the booking. We&apos;re sorry. {owed.length ? "Reception will refund you in full." : "We have refunded you in full."}</p>
               <p className="mt-3">Quote reference <strong>{b.reference}</strong> if you call <Phones />.</p>
             </>
+          )}
+          {b.status === "confirmed" && nextCoupon?.active && (
+            <section aria-labelledby="next-stay" className="mt-10 self-stretch bg-sand p-6">
+              <h2 id="next-stay" className="text-2xl">{nextCoupon.value}% off your next stay</h2>
+              <p className="mt-2">Use the code <strong className="select-all whitespace-nowrap">{nextCoupon.code}</strong> in the cart, with this same email address. It works once, on a booking made by {formatDate(nextCoupon.expiresOn!)}. It stops working if this booking is cancelled.</p>
+            </section>
           )}
           {received.length > 0 && (
             <section aria-labelledby="documents" className="mt-10 self-stretch border-t border-line pt-7">
@@ -109,7 +122,7 @@ export default async function BookingPage({ params }: PageProps<"/booking/[token
               <h1 className="text-4xl md:text-5xl">This booking is cancelled</h1>
               <p className="mt-5 text-lg">
                 {owed.length ? `Your refund of ${sum(owed)} is being processed.`
-                  : refunded ? `We have refunded ${sum(sent)}. If you paid online, your bank decides how soon it appears.` : "It no longer reserves a room."}
+                  : refunded ? `We have refunded ${sum(sent)}. If you paid online, your bank decides how soon it appears.` : `It no longer reserves ${rooms.length > 1 ? "any rooms" : "a room"}.`}
               </p>
               <p className="mt-3">Reference {b.reference}. Questions? Call <Phones />.</p>
             </>
@@ -117,7 +130,7 @@ export default async function BookingPage({ params }: PageProps<"/booking/[token
           <form action={signOut} className="mt-10 text-muted">On a shared computer? <button className="link">Sign out</button> so nobody else can open this booking here.</form>
         </div>
         <aside className="self-start bg-sand p-6">
-          <StaySummary title={title} guests={b.guests} checkIn={b.checkIn} checkOut={b.checkOut} price={b} couponCode={b.couponCode} after={lines} />
+          <StaySummary title={title} rooms={rooms.map((r) => ({ key: r.id, name: r.name, detail: roomDetails(r), paise: nightTotal(r) * nights }))} checkIn={b.checkIn} checkOut={b.checkOut} price={b} couponCode={b.couponCode} after={lines} />
         </aside>
       </div>
     </Page>

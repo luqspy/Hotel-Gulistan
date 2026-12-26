@@ -4,7 +4,7 @@ import { HotelMap } from "@/components/map";
 import { Page } from "@/components/site";
 import { Sunset } from "@/components/sunset";
 import { getDb } from "@/db";
-import { listRooms } from "@/lib/bookings";
+import { typesOnSale } from "@/lib/catalogue";
 import { siteUrl } from "@/lib/env";
 import { rupees } from "@/lib/format";
 import { hotel } from "@/lib/hotel";
@@ -23,7 +23,7 @@ const nearby = [
 ];
 
 export default async function Home() {
-  const prices = (await listRooms(await getDb())).map((r) => r.pricePaise);
+  const prices = (await typesOnSale(await getDb())).map((r) => r.pricePaise);
   const structured = {
     "@context": "https://schema.org",
     "@type": "Hotel",

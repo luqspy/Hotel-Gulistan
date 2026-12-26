@@ -1,11 +1,10 @@
-import { asc } from "drizzle-orm";
 import Link from "next/link";
 import { BookingFilters } from "@/components/booking-filters";
 import { getDb } from "@/db";
-import { rooms } from "@/db/schema";
 import { formatDate } from "@/lib/dates";
-import { bookingStates, filterQuery, PAGE, readFilters, searchBookings } from "@/lib/desk";
+import { bookingStates, filterQuery, listRooms, PAGE, readFilters, searchBookings } from "@/lib/desk";
 import { plural, rupees } from "@/lib/format";
+import { guestText, roomNumbers } from "@/lib/rooms";
 import { can, requireStaff } from "@/lib/staff";
 
 export default async function Bookings({ searchParams }: PageProps<"/staff/bookings">) {
@@ -16,7 +15,7 @@ export default async function Bookings({ searchParams }: PageProps<"/staff/booki
   const page = Math.min(Math.max(1, Math.floor(Number(query.page)) || 1), 10_000);
   const [{ rows, total }, allRooms] = await Promise.all([
     searchBookings(db, filters, page),
-    db.select({ number: rooms.number, name: rooms.name }).from(rooms).orderBy(asc(rooms.sort), asc(rooms.number)),
+    listRooms(db),
   ]);
   const params = filterQuery(filters);
   const to = (n: number) => `/staff/bookings?${params ? `${params}&` : ""}page=${n}`;
@@ -39,13 +38,13 @@ export default async function Bookings({ searchParams }: PageProps<"/staff/booki
         {can(me, "manager") && total > 0 && <a className="link" href={`/staff/export?${params}`}>Download these as Excel</a>}
       </div>
       <ul className="mt-3 divide-y divide-line border-y border-line">
-        {rows.map(({ booking: b, room, state, money, balancePaise }) => (
+        {rows.map(({ booking: b, rooms, state, money, balancePaise }) => (
           <li key={b.id} className="grid gap-x-8 gap-y-1 py-4 md:grid-cols-[1.3fr_1.2fr_1fr]">
             <div className="min-w-0 break-words">
               <Link className="link" href={`/staff/bookings/${b.id}`}>{b.guestName}</Link>
               <p className="text-muted">{b.reference}{b.phone && ` · ${b.phone}`}</p>
             </div>
-            <div><p>{formatDate(b.checkIn)} to {formatDate(b.checkOut)}</p><p className="text-muted">Room {room.number}, {plural(b.guests, "guest")}</p></div>
+            <div><p>{formatDate(b.checkIn)} to {formatDate(b.checkOut)}</p><p className="text-muted">{roomNumbers(rooms)}, {guestText(b.guests)}{rooms.some((r) => r.dining) && ", dining"}</p></div>
             <div><p className="font-semibold">{bookingStates[state]}</p><p className="text-muted">{money}{balancePaise > 0 && `, ${rupees(balancePaise)} owed`}</p></div>
           </li>
         ))}

@@ -1,3 +1,6 @@
+import { z } from "zod";
+import { MAX_ROOMS } from "./hotel";
+
 /**
  * True when another website made the visitor's browser send this. Browsers say so in Sec-Fetch-Site;
  * older ones only send Origin. Calls that don't come from a browser have neither.
@@ -35,6 +38,11 @@ export async function readJson(request: Request): Promise<unknown> {
     return null;
   }
 }
+
+/** The rooms a guest picked, as the cart sends them. */
+export const RoomsInput = z.array(z.object({
+  typeId: z.uuid(), adults: z.number().int().min(1).max(20), children: z.number().int().min(0).max(20), bedding: z.boolean(), dining: z.boolean(),
+})).min(1, "Choose at least one room.").max(MAX_ROOMS);
 
 /** Removes invisible control characters and broken halves of characters. Excel files and the database can't hold them. */
 export const printable = (text: string) => text.replace(/(?![\t\n\r])[\p{Cc}\p{Cs}\uFFFE\uFFFF]/gu, "");

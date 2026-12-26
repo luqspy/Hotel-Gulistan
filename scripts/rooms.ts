@@ -1,45 +1,86 @@
-// Adds the hotel's rooms to the database: DATABASE_URL if it is set, otherwise the local one in .data/.
-// A room number that is already there is left alone, so changes made at /staff/rooms are never undone.
-// It also takes the three development samples off the website. Stop the site before running this locally.
-import { inArray } from "drizzle-orm";
+// Sets up the hotel's room types, rooms and photos in DATABASE_URL if it is set, otherwise in the local database in .data/.
+// Safe to run again: a type or room that is already there is left alone, so changes made at /staff/rooms are never undone.
+// Rooms from before there were types are taken away. Stop the site before running this locally.
+import { readFile } from "node:fs/promises";
+import { and, eq, like, notInArray } from "drizzle-orm";
 import { getDb } from "../src/db";
-import { rooms } from "../src/db/schema";
+import { bookedRooms, photos, rooms, roomTypes, type RoomType } from "../src/db/schema";
+import { webPhoto } from "../src/lib/photo";
 
-const types = {
-  SR: { name: "Standard Room", price: 1800 },
-  D: { name: "Double Room", price: 2000 },
-  FSUITE: { name: "Family Suite", price: 2200 },
-  TB: { name: "Twin Bed Room", price: 2800 },
-  DELUXE: { name: "Deluxe Room", price: 3000 },
-};
+const BATH = "Attached bathroom", HEATER = "Water heater";
+const VARIES = "Colours and layout differ a little from room to room.";
 
-const BATH = "Attached bathroom", HEATER = "Water heater", TV = "TV", KITCHEN = "Kitchen";
-// Only what the photos show. Photos: the key in src/lib/rooms.ts is the room number in lower case.
-const list: [type: keyof typeof types, serial: number, description: string, facilities: string[]][] = [
-  ["SR", 1, "A white room with green trim, a sitting corner and its own small kitchen.", ["Double bed", KITCHEN, TV, BATH, HEATER]],
-  ["SR", 2, "A lilac room with a carved wooden bed and a wide window.", ["Double bed"]],
-  ["D", 1, "A pale green room with blue trim and an arched window.", ["Double bed", BATH, HEATER]],
-  ["FSUITE", 1, "A large cream room with a tall wardrobe and plenty of floor space.", ["Double bed", "Wardrobe", BATH, HEATER]],
-  ["FSUITE", 2, "A white room with green trim, two chairs and a low table.", ["Double bed", TV, BATH, HEATER]],
-  ["TB", 1, "A cream room with two beds, one larger than the other, and an arched window.", ["Two beds", "Wardrobe", BATH, HEATER]],
-  ["DELUXE", 1, "A lime green room with glazed double doors and its own kitchen.", ["Double bed", KITCHEN, TV, BATH, HEATER]],
-  ["DELUXE", 2, "An apricot room with a carved wooden bed and a wide window.", ["Double bed", BATH, HEATER]],
-  ["DELUXE", 3, "A lilac room with a carved wooden bed and an arched doorway.", ["Double bed", TV, BATH, HEATER]],
-  ["DELUXE", 4, "An apricot room with a carved wooden bed and an arched doorway.", ["Double bed", TV, BATH, HEATER]],
+type Setup = Pick<RoomType, "slug" | "name" | "pricePaise" | "adults" | "children" | "bedding" | "beds" | "facilities" | "description"> & { rooms: string[]; photos: [file: string, alt: string][] };
+const types: Setup[] = [
+  {
+    slug: "standard", name: "Standard", pricePaise: 1800_00, adults: 2, children: 1, bedding: false, beds: "One double bed", facilities: [BATH, HEATER],
+    description: `A simple, comfortable room for two. ${VARIES}`,
+    rooms: ["120B", "121", "122", "131kh", "132Ant", "123Aff"],
+    photos: [
+      ["1_sr", "White room with green trim, a green carpet, a wooden bed and a wall-mounted TV"],
+      ["1_d", "Pale green room with blue trim, a double bed and an arched window"],
+      ["2_sr", "Lilac room with a carved wooden bed beside a wide window"],
+      ["1_sr_b", "A bathroom with grey patterned tiles, a washbasin and a water heater"],
+      ["1_d_b", "A bathroom with a blue washbasin, a shower, a window and a water heater"],
+    ],
+  },
+  {
+    slug: "family-suite", name: "Family Suite", pricePaise: 2200_00, adults: 2, children: 1, bedding: true, beds: "One double bed", facilities: [BATH, HEATER],
+    description: `A larger room with floor space to spare, and room for extra bedding if one more person is coming. ${VARIES}`,
+    rooms: ["124gre", "129my", "128tri", "130num"],
+    photos: [
+      ["1_fsuite", "Large cream room with purple trim, a wooden bed and a tall wardrobe"],
+      ["2_fsuite", "White room with green trim, a wooden bed, two chairs, a low table and a wall-mounted TV"],
+      ["1_fsuite_b", "A bathroom with stone-effect tiles, a washbasin and a water heater"],
+      ["2_fsuite_b", "A bathroom with diamond-patterned tiles, a green washbasin and a window"],
+    ],
+  },
+  {
+    slug: "triple-bed", name: "Triple Bed", pricePaise: 2500_00, adults: 3, children: 2, bedding: true, beds: "One double bed and one single bed", facilities: ["Wardrobe", BATH, HEATER],
+    description: "Two beds in one room, for three friends or a family with children.",
+    rooms: ["125nw"],
+    photos: [
+      ["1_tb", "Cream room with two beds, a dark wardrobe and an arched window"],
+      ["1_tb_photo_2", "The entrance to the room, looking past both beds to the window"],
+      ["1_tb_b", "The room's bathroom, with a shower, a washbasin and a water heater"],
+    ],
+  },
+  {
+    slug: "deluxe", name: "Deluxe", pricePaise: 3000_00, adults: 2, children: 1, bedding: false, beds: "One double bed", facilities: [BATH, HEATER],
+    description: `Our best rooms, with carved wooden beds and plenty of daylight. ${VARIES}`,
+    rooms: ["126bal1", "127bal"],
+    photos: [
+      ["1_deluxe", "Lime green room with a carved wooden bed and glazed double doors"],
+      ["2_deluxe", "Apricot room with a carved wooden bed and a wide window"],
+      ["1_deluxe_k", "A small kitchen with a sink and a long black counter"],
+      ["1_deluxe_b", "A bathroom with dark blue and white tiles, a shower and a water heater"],
+      ["2_deluxe_b", "A bathroom with teal tiles, a washbasin, a window and a water heater"],
+    ],
+  },
 ];
 
 async function main() {
   // Two programs opening the local database at once can damage it.
   if (!process.env.DATABASE_URL && (await fetch("http://localhost:3000").then(() => true, () => false))) throw new Error("Stop the site on port 3000 first");
+  const pictures = new Map(await Promise.all(types.flatMap((t) => t.photos).map(async ([file]) => [file, await webPhoto(await readFile(`src/assets/rooms/${file}.jpg`))] as const)));
   const db = await getDb();
-  const added = await db.insert(rooms).values(list.map(([type, serial, description, facilities], i) => ({
-    number: `${type}-${serial}`, name: types[type].name, pricePaise: types[type].price * 100, maxGuests: 2,
-    description, facilities, photoSet: `${type}-${serial}`.toLowerCase(), sort: (i + 1) * 10,
-  }))).onConflictDoNothing({ target: rooms.number }).returning({ number: rooms.number });
-  const hidden = await db.update(rooms).set({ active: false })
-    .where(inArray(rooms.name, ["Deluxe Balcony Room (sample)", "Heritage Comfort Room (sample)", "Heritage Standard Room (sample)"])).returning({ number: rooms.number });
-  console.log(`Added: ${added.map((r) => r.number).join(", ") || "none, all were there already"}`);
-  if (hidden.length) console.log(`Samples off the website: ${hidden.map((r) => r.number).join(", ")}`);
+  await db.transaction(async (tx) => {
+    for (const [i, { rooms: numbers, photos: list, ...values }] of types.entries()) {
+      const [type] = await tx.insert(roomTypes).values({ ...values, sort: (i + 1) * 10 }).onConflictDoNothing({ target: roomTypes.slug }).returning();
+      if (!type) { console.log(`${values.name}: already there, left alone`); continue; }
+      const added = await tx.insert(rooms).values(numbers.map((number, n) => ({ number, typeId: type.id, sort: (n + 1) * 10 }))).onConflictDoNothing({ target: rooms.number }).returning();
+      for (const [n, [file, alt]] of list.entries()) await tx.insert(photos).values({ ...pictures.get(file)!, typeId: type.id, alt, sort: n + 1 });
+      console.log(`${values.name}: ${added.map((r) => r.number).join(", ")}, ${list.length} photos`);
+    }
+    // Older rooms: delete the ones nobody ever booked, and keep the rest out of sight for the record.
+    for (const type of await tx.select().from(roomTypes).where(and(like(roomTypes.slug, "old-%"), eq(roomTypes.removed, false)))) {
+      const gone = await tx.delete(rooms).where(and(eq(rooms.typeId, type.id), notInArray(rooms.id, tx.select({ id: bookedRooms.roomId }).from(bookedRooms)))).returning();
+      const kept = await tx.update(rooms).set({ removed: true, active: false }).where(eq(rooms.typeId, type.id)).returning();
+      if (kept.length) await tx.update(roomTypes).set({ removed: true, active: false }).where(eq(roomTypes.id, type.id));
+      else await tx.delete(roomTypes).where(eq(roomTypes.id, type.id));
+      console.log(`Old ${type.name}: ${gone.length} deleted, ${kept.length} hidden because of old bookings`);
+    }
+  });
 }
 
 main().then(() => process.exit(0), (error) => { console.error(error); process.exit(1); });

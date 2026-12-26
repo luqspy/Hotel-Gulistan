@@ -1,18 +1,20 @@
 "use server";
 
-import { count, eq, inArray } from "drizzle-orm";
+import { and, asc, count, eq, gt, inArray, ne } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { getDb, type Db } from "@/db";
-import { bookings, coupons, emails, payments, rooms, type Coupon, type Staff } from "@/db/schema";
-import { BookingError, cancelBooking, claimRefund, createClosure, createStaffBooking, editBooking, finishRefund, recordDeskPayment, settleDeskRefund, voidDeskPayment } from "@/lib/bookings";
+import { bookedRooms, bookings, coupons, emails, extras, payments, photos, rooms, roomTypes, type Coupon, type Staff } from "@/db/schema";
+import { BookingError, cancelBooking, claimRefund, createClosure, createStaffBooking, editBooking, finishRefund, linesFor, moveRoom, recordDeskPayment, settleDeskRefund, voidDeskPayment } from "@/lib/bookings";
 import { addDays, formatDate, isDate, stayProblem, today } from "@/lib/dates";
 import { deliver } from "@/lib/email";
 import { rupees } from "@/lib/format";
 import { refundPayment } from "@/lib/payments";
 import { REFUND_SHARES, refundOf, type RefundShare } from "@/lib/refunds";
-import { photoChoices } from "@/lib/rooms";
+import { getExtras } from "@/lib/catalogue";
+import { webPhoto } from "@/lib/photo";
+import { roomNumbers } from "@/lib/rooms";
 import { record, requireStaff } from "@/lib/staff";
 import { methods } from "@/lib/status";
 
@@ -188,7 +190,6 @@ export async function retryEmails() {
 }
 
 const NewBooking = z.object({
-  roomId: z.uuid("Choose a room."),
   checkIn: z.string(),
   checkOut: z.string(),
   guests: z.coerce.number().int().min(1).max(20),
@@ -202,20 +203,36 @@ export async function addBooking(_: FormState, form: FormData): Promise<FormStat
   const person = await requireStaff();
   const parsed = NewBooking.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { error: parsed.error.issues[0].message };
+  const roomIds = z.array(z.uuid()).min(1).max(50).safeParse(form.getAll("roomId"));
+  if (!roomIds.success) return { error: "Choose at least one room." };
   const { total, ...input } = parsed.data;
   const problem = stayProblem(input.checkIn, input.checkOut);
   if (problem) return { error: problem };
   let id = "";
   const result = await attempt(async () => {
     await (await getDb()).transaction(async (tx) => {
-      const booking = await createStaffBooking(tx as unknown as Db, { ...input, totalPaise: total });
+      const booking = await createStaffBooking(tx as unknown as Db, { ...input, roomIds: roomIds.data, dining: form.get("dining") === "on", bedding: form.get("bedding") === "on", totalPaise: total });
       id = booking.id;
-      await record(tx, person, "Added a booking", `${booking.reference}, ${formatDate(booking.checkIn)} to ${formatDate(booking.checkOut)}${total ? `, ${rupees(total)}` : ""}`, id);
+      await record(tx, person, "Added a booking", `${booking.reference}, ${roomNumbers(await linesFor(tx, [id]))}, ${formatDate(booking.checkIn)} to ${formatDate(booking.checkOut)}${total ? `, ${rupees(total)}` : ""}`, id);
     });
     return {};
   });
   if (result.error) return result;
   redirect(`/staff/bookings/${id}`);
+}
+
+/** Puts the guest in another room, for example when theirs has a fault. */
+export async function changeRoom(_: FormState, form: FormData): Promise<FormState> {
+  const person = await requireStaff();
+  const ids = z.object({ id: z.uuid(), roomId: z.uuid("Choose a room.") }).safeParse(Object.fromEntries(form));
+  if (!ids.success) return { error: "Choose a room." };
+  return attempt(async () => {
+    await (await getDb()).transaction(async (tx) => {
+      const { booking, from, to } = await moveRoom(tx as unknown as Db, ids.data.id, ids.data.roomId);
+      await record(tx, person, "Moved a guest to another room", `from ${from.number} to ${to.number}`, booking.id);
+    });
+    return { done: "Moved." };
+  });
 }
 
 const Closure = z.object({ roomId: z.uuid("Choose a room."), checkIn: z.string(), checkOut: z.string(), reason: z.string().trim().min(2, "Enter a reason.").max(100) });
@@ -230,7 +247,7 @@ export async function closeRoom(_: FormState, form: FormData): Promise<FormState
   return attempt(async () => {
     await (await getDb()).transaction(async (tx) => {
       const closed = await createClosure(tx as unknown as Db, parsed.data);
-      const [room] = await tx.select().from(rooms).where(eq(rooms.id, closed.roomId));
+      const [room] = await linesFor(tx, [closed.id]);
       await record(tx, person, `Closed room ${room.number}`, `${formatDate(checkIn)} until ${formatDate(checkOut)}: ${parsed.data.reason}`);
     });
     return { done: "The room is closed for those nights." };
@@ -243,7 +260,8 @@ export async function openRoom(_: FormState, form: FormData): Promise<FormState>
   if (!id.success) return missing;
   return attempt(async () => {
     await (await getDb()).transaction(async (tx) => {
-      const [row] = await tx.select({ booking: bookings, number: rooms.number }).from(bookings).innerJoin(rooms, eq(bookings.roomId, rooms.id)).where(eq(bookings.id, id.data));
+      const [row] = await tx.select({ booking: bookings, number: rooms.number }).from(bookedRooms)
+        .innerJoin(bookings, eq(bookedRooms.bookingId, bookings.id)).innerJoin(rooms, eq(bookedRooms.roomId, rooms.id)).where(eq(bookings.id, id.data));
       if (row?.booking.source !== "closure") throw new BookingError("That room isn't closed.");
       await cancelBooking(tx as unknown as Db, id.data, 0);
       await record(tx, person, `Reopened room ${row.number}`, `${formatDate(row.booking.checkIn)} until ${formatDate(row.booking.checkOut)}`);
@@ -255,48 +273,193 @@ export async function openRoom(_: FormState, form: FormData): Promise<FormState>
 /** True when the database refused a value that must be unique. */
 const isDuplicate = (error: unknown) => (error as { cause?: { code?: string } })?.cause?.code === "23505";
 
-const Room = z.object({
-  number: z.string().trim().regex(/^[A-Za-z0-9-]{1,10}$/, "Use up to 10 letters, numbers or dashes for the room number."),
-  name: z.string().trim().min(2, "Enter a room name.").max(80),
+/** Guests see room types and prices, so the public pages change with them. */
+const refreshSite = () => revalidatePath("/", "layout");
+
+const TypeForm = z.object({
+  name: z.string().trim().min(2, "Enter a name.").max(60),
   description: z.string().trim().max(600),
+  beds: z.string().trim().max(80),
   facilities: z.string().max(1000).transform((v) => v.split("\n").map((line) => line.trim()).filter(Boolean).slice(0, 20)),
   price: z.coerce.number().min(100, "Enter a price of ₹100 or more.").max(1_000_000),
-  maxGuests: z.coerce.number().int().min(1).max(20),
-  photoSet: z.string().transform((v) => (photoChoices.some((c) => c.key === v) ? v : null)),
+  adults: z.coerce.number().int().min(1).max(9),
+  children: z.coerce.number().int().min(0).max(9),
   sort: z.coerce.number().int().min(0).max(999),
 });
+
+/** Adds a room type, or changes one when the form carries its id. Its web address never changes, so old links keep working. */
+export async function saveType(_: FormState, form: FormData): Promise<FormState> {
+  const person = await requireStaff("manager");
+  const parsed = TypeForm.safeParse(Object.fromEntries(form));
+  if (!parsed.success) return { error: parsed.error.issues[0].message };
+  const { price, ...rest } = parsed.data;
+  const values = { ...rest, pricePaise: Math.round(price * 100), bedding: form.get("bedding") === "on", active: form.get("active") === "on" };
+  const id = idOf(form);
+  const db = await getDb();
+  await db.transaction(async (tx) => {
+    if (!id.success) {
+      const base = values.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "room";
+      const taken = new Set((await tx.select({ slug: roomTypes.slug }).from(roomTypes)).map((t) => t.slug));
+      let slug = base;
+      for (let n = 2; taken.has(slug); n++) slug = `${base}-${n}`;
+      await tx.insert(roomTypes).values({ ...values, slug });
+      return record(tx, person, `Added room type ${values.name}`, `${rupees(values.pricePaise)} a night`);
+    }
+    const [old] = await tx.select().from(roomTypes).where(eq(roomTypes.id, id.data)).for("update");
+    if (!old) return;
+    await tx.update(roomTypes).set(values).where(eq(roomTypes.id, id.data));
+    const yes = (v: boolean) => (v ? "yes" : "no");
+    const detail = changes([
+      ["name", old.name, values.name], ["price", rupees(old.pricePaise), rupees(values.pricePaise)], ["adults", old.adults, values.adults], ["children", old.children, values.children],
+      ["extra bedding", yes(old.bedding), yes(values.bedding)], ["beds", old.beds, values.beds], ["description", old.description, values.description],
+      ["facilities", old.facilities, values.facilities], ["order", old.sort, values.sort], ["on the website", yes(old.active), yes(values.active)],
+    ]);
+    if (detail) await record(tx, person, `Changed room type ${old.name}`, detail);
+  });
+  refreshSite();
+  return { done: id.success ? "Saved." : `${values.name} added. Now add its photos and rooms.` };
+}
+
+export async function removeType(_: FormState, form: FormData): Promise<FormState> {
+  const person = await requireStaff("manager");
+  const id = idOf(form);
+  if (!id.success) return missing;
+  const result = await attempt(async () => {
+    await (await getDb()).transaction(async (tx) => {
+      const [type] = await tx.select().from(roomTypes).where(eq(roomTypes.id, id.data)).for("update");
+      if (!type || type.removed) throw new BookingError(missing.error);
+      const [left] = await tx.select({ n: count() }).from(rooms).where(and(eq(rooms.typeId, type.id), eq(rooms.removed, false)));
+      if (left.n) throw new BookingError("Remove its rooms, or move them to another type, first.");
+      await tx.update(roomTypes).set({ removed: true, active: false }).where(eq(roomTypes.id, type.id)); // Old bookings still show its name.
+      await record(tx, person, `Removed room type ${type.name}`);
+    });
+    return { done: "Removed." };
+  });
+  refreshSite();
+  return result;
+}
+
+const RoomForm = z.object({ number: z.string().trim().regex(/^[A-Za-z0-9-]{1,10}$/, "Use up to 10 letters, numbers or dashes for the room number."), typeId: z.uuid("Choose a type.") });
 
 /** Adds a room, or changes one when the form carries its id. */
 export async function saveRoom(_: FormState, form: FormData): Promise<FormState> {
   const person = await requireStaff("manager");
-  const parsed = Room.safeParse(Object.fromEntries(form));
+  const parsed = RoomForm.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { error: parsed.error.issues[0].message };
-  const { price, ...rest } = parsed.data;
-  const values = { ...rest, pricePaise: Math.round(price * 100), active: form.get("active") === "on" };
-  const id = z.uuid().safeParse(form.get("id"));
+  const values = { ...parsed.data, active: form.get("active") === "on" };
+  const id = idOf(form);
   const db = await getDb();
+  const types = new Map((await db.select().from(roomTypes)).map((t) => [t.id, t]));
+  const type = types.get(values.typeId);
+  if (!type || type.removed) return { error: "Choose a type." };
   try {
     await db.transaction(async (tx) => {
       if (!id.success) {
-        await tx.insert(rooms).values(values);
-        return record(tx, person, `Added room ${values.number}`, `${values.name}, ${rupees(values.pricePaise)} a night`);
+        // A room that was taken away comes back with its old bookings.
+        const [back] = await tx.update(rooms).set({ ...values, removed: false }).where(and(eq(rooms.number, values.number), eq(rooms.removed, true))).returning();
+        if (!back) await tx.insert(rooms).values(values);
+        return record(tx, person, `Added room ${values.number}`, type.name);
       }
       const [old] = await tx.select().from(rooms).where(eq(rooms.id, id.data)).for("update");
       if (!old) return;
       await tx.update(rooms).set(values).where(eq(rooms.id, id.data));
-      const detail = changes([
-        ["number", old.number, values.number], ["name", old.name, values.name], ["price", rupees(old.pricePaise), rupees(values.pricePaise)],
-        ["most guests", old.maxGuests, values.maxGuests], ["description", old.description, values.description], ["facilities", old.facilities, values.facilities],
-        ["photos", old.photoSet, values.photoSet], ["order", old.sort, values.sort], ["on the website", old.active ? "yes" : "no", values.active ? "yes" : "no"],
-      ]);
+      const detail = changes([["number", old.number, values.number], ["type", types.get(old.typeId)?.name, type.name], ["on the website", old.active ? "yes" : "no", values.active ? "yes" : "no"]]);
       if (detail) await record(tx, person, `Changed room ${old.number}`, detail);
     });
   } catch (error) {
     if (isDuplicate(error)) return { error: `There is already a room ${values.number}.` };
     throw error;
   }
-  revalidatePath("/", "layout");
+  refreshSite();
   return { done: id.success ? "Saved." : `Room ${values.number} added.` };
+}
+
+export async function removeRoom(_: FormState, form: FormData): Promise<FormState> {
+  const person = await requireStaff("manager");
+  const id = idOf(form);
+  if (!id.success) return missing;
+  const result = await attempt(async () => {
+    await (await getDb()).transaction(async (tx) => {
+      const [room] = await tx.select().from(rooms).where(eq(rooms.id, id.data)).for("update"); // Nobody can book it while this decides.
+      if (!room || room.removed) throw new BookingError(missing.error);
+      const [next] = await tx.select({ checkIn: bookings.checkIn }).from(bookedRooms).innerJoin(bookings, eq(bookedRooms.bookingId, bookings.id))
+        .where(and(eq(bookedRooms.roomId, room.id), inArray(bookings.status, ["held", "confirmed"]), gt(bookings.checkOut, today()))).orderBy(asc(bookings.checkIn)).limit(1);
+      if (next) throw new BookingError(`Room ${room.number} has a booking from ${formatDate(next.checkIn)}. Move that guest to another room first.`);
+      await tx.update(rooms).set({ removed: true, active: false }).where(eq(rooms.id, room.id)); // Old bookings still show its number.
+      await record(tx, person, `Removed room ${room.number}`);
+    });
+    return { done: "Removed." };
+  });
+  refreshSite();
+  return result;
+}
+
+const ExtrasForm = z.object({ dining: rupeeAmount, bedding: rupeeAmount });
+
+export async function saveExtras(_: FormState, form: FormData): Promise<FormState> {
+  const person = await requireStaff("manager");
+  const parsed = ExtrasForm.safeParse(Object.fromEntries(form));
+  if (!parsed.success) return { error: parsed.error.issues[0].message };
+  const { dining: diningPaise, bedding: beddingPaise } = parsed.data;
+  await (await getDb()).transaction(async (tx) => {
+    const old = await getExtras(tx);
+    await tx.update(extras).set({ diningPaise, beddingPaise });
+    const detail = changes([["dining", rupees(old.diningPaise), rupees(diningPaise)], ["extra bedding", rupees(old.beddingPaise), rupees(beddingPaise)]]);
+    if (detail) await record(tx, person, "Changed prices for extras", detail);
+  });
+  refresh();
+  refreshSite();
+  return { done: "Saved. New bookings use these prices." };
+}
+
+const MAX_PHOTOS = 12;
+
+/** One photo at a time; the browser sends several in turn. */
+export async function addPhoto(_: FormState, form: FormData): Promise<FormState> {
+  const person = await requireStaff("manager");
+  const id = idOf(form);
+  const file = form.get("photo");
+  const alt = z.string().trim().min(3, "Say what the photo shows.").max(200).safeParse(form.get("alt"));
+  if (!id.success || !(file instanceof File) || !file.size) return { error: "Choose a photo." };
+  if (!alt.success) return { error: alt.error.issues[0].message };
+  const picture = await webPhoto(Buffer.from(await file.arrayBuffer()));
+  if (!picture) return { error: "That file isn't a photo we can read. Use a JPG, PNG or WebP." };
+  const result = await attempt(async () => {
+    await (await getDb()).transaction(async (tx) => {
+      const [type] = await tx.select().from(roomTypes).where(eq(roomTypes.id, id.data)).for("update");
+      if (!type) throw new BookingError(missing.error);
+      const list = await tx.select({ sort: photos.sort }).from(photos).where(eq(photos.typeId, type.id));
+      if (list.length >= MAX_PHOTOS) throw new BookingError(`A room can have up to ${MAX_PHOTOS} photos. Delete one first.`);
+      await tx.insert(photos).values({ ...picture, typeId: type.id, alt: alt.data, sort: Math.max(0, ...list.map((p) => p.sort)) + 1 });
+      await record(tx, person, `Added a photo to ${type.name}`, alt.data);
+    });
+    return { done: "Photo added." };
+  });
+  refreshSite();
+  return result;
+}
+
+/** Makes a photo the main one, or deletes it. */
+export async function changePhoto(_: FormState, form: FormData): Promise<FormState> {
+  const person = await requireStaff("manager");
+  const id = idOf(form);
+  const what = z.enum(["first", "delete"]).safeParse(form.get("do"));
+  if (!id.success || !what.success) return missing;
+  const result = await attempt(async () => {
+    await (await getDb()).transaction(async (tx) => {
+      const [photo] = await tx.select({ id: photos.id, alt: photos.alt, typeId: photos.typeId, name: roomTypes.name }).from(photos).innerJoin(roomTypes, eq(photos.typeId, roomTypes.id)).where(eq(photos.id, id.data));
+      if (!photo) throw new BookingError(missing.error);
+      if (what.data === "delete") await tx.delete(photos).where(eq(photos.id, photo.id));
+      else {
+        const [lowest] = await tx.select({ sort: photos.sort }).from(photos).where(and(eq(photos.typeId, photo.typeId), ne(photos.id, photo.id))).orderBy(asc(photos.sort)).limit(1);
+        if (lowest) await tx.update(photos).set({ sort: lowest.sort - 1 }).where(eq(photos.id, photo.id));
+      }
+      await record(tx, person, what.data === "delete" ? `Deleted a photo of ${photo.name}` : `Changed the main photo of ${photo.name}`, photo.alt);
+    });
+    return { done: what.data === "delete" ? "Deleted." : "This is now the main photo." };
+  });
+  refreshSite();
+  return result;
 }
 
 const optional = (schema: z.ZodType<number>) => z.union([z.literal("").transform(() => null), schema]);

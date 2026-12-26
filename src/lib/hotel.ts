@@ -31,8 +31,14 @@ export const business: Business = {
   websiteContact: { name: "Numaan Hussain Suhaff", title: "Technical manager", email: "numaanhussain121@gmail.com" },
 };
 
-/** Charged for each extra bedding, every night. Reception adds it to the booking when it agrees a request. */
-export const EXTRA_BEDDING_PAISE = 800_00;
+/** Children younger than this can stay on top of a room's adults. */
+export const CHILD_UNDER = 13;
+
+/** Rooms in one online booking. Bigger groups call, so one visitor can't hold the whole hotel. */
+export const MAX_ROOMS = 6;
+
+/** A guest who books online gets a coupon for this much off, to use within this many days of leaving. */
+export const NEXT_STAY = { percent: 15, days: 365 };
 
 export const HOLD_MINUTES = 15;
 export const MAX_NIGHTS = 30;

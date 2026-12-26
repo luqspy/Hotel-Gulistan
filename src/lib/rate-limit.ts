@@ -18,19 +18,19 @@ export function network(address: string) {
 
 export const visitor = async () => network((await headers()).get("x-forwarded-for")?.split(",")[0].trim() || "unknown");
 
-/** Counts one use by an internet address, or by `who`, and says whether it is within the limit. Stored in the database so it holds across servers. */
-export async function allow(db: Db, action: string, limit: number, minutes: number, who?: string, now = new Date()) {
+/** Counts one use, or `uses`, by an internet address, or by `who`, and says whether it is within the limit. Stored in the database so it holds across servers. */
+export async function allow(db: Db, action: string, limit: number, minutes: number, who?: string, now = new Date(), uses = 1) {
   const user = who ?? (await visitor());
   const resetsAt = new Date(now.getTime() + minutes * 60_000);
   const at = now.toISOString();
   await db.delete(rateLimits).where(lte(rateLimits.resetsAt, now)); // Addresses are personal, so finished counts don't stay.
   const [row] = await db
     .insert(rateLimits)
-    .values({ key: `${action}:${user}`, count: 1, resetsAt })
+    .values({ key: `${action}:${user}`, count: uses, resetsAt })
     .onConflictDoUpdate({
       target: rateLimits.key,
       set: {
-        count: sql`case when ${rateLimits.resetsAt} <= ${at}::timestamptz then 1 else ${rateLimits.count} + 1 end`,
+        count: sql`case when ${rateLimits.resetsAt} <= ${at}::timestamptz then ${uses}::int else ${rateLimits.count} + ${uses}::int end`,
         resetsAt: sql`case when ${rateLimits.resetsAt} <= ${at}::timestamptz then ${resetsAt.toISOString()}::timestamptz else ${rateLimits.resetsAt} end`,
       },
     })

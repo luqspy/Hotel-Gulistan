@@ -2,6 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { saveCart } from "@/components/cart";
+import { readCart } from "@/lib/cart";
 import { rupees } from "@/lib/format";
 import { hotel } from "@/lib/hotel";
 
@@ -14,7 +16,8 @@ declare global {
 type Props = {
   /** No order yet when paying a balance: it is opened when the guest presses Pay. */
   token: string; orderId?: string; amountPaise: number; testMode: boolean; failure?: string | null; razorpayKey: string;
-  description: string; secondsLeft?: number; prefill: { name: string; email: string; contact: string };
+  /** What to put back in the cart if the guest lets the rooms go. */
+  cart: string; description: string; secondsLeft?: number; prefill: { name: string; email: string; contact: string };
 };
 
 function loadRazorpay() {
@@ -32,7 +35,7 @@ export function PayPanel(props: Props) {
   const router = useRouter();
   const [state, setState] = useState<"ready" | "opening" | "checking">("ready");
   const [message, setMessage] = useState(props.failure ? `Your last payment failed. ${props.failure} You can try again.` : "");
-  const dismissed = props.secondsLeft === undefined ? "Payment wasn't completed. You can try again." : "Payment wasn't completed. Your room is still held, so you can try again.";
+  const dismissed = props.secondsLeft === undefined ? "Payment wasn't completed. You can try again." : "Payment wasn't completed. Your booking is still held, so you can try again.";
 
   // When the hold runs out, let the server decide what the page should say.
   useEffect(() => {
@@ -93,7 +96,9 @@ export function PayPanel(props: Props) {
 
   async function release() {
     await fetch(`/api/bookings/${props.token}/release`, { method: "POST" });
-    router.push("/rooms");
+    const cart = readCart(props.cart);
+    if (cart) saveCart(cart);
+    router.push("/cart");
   }
 
   return (
@@ -105,7 +110,7 @@ export function PayPanel(props: Props) {
         {props.testMode ? "Razorpay test mode: no real money moves." : "Pay by UPI, card or netbanking through Razorpay. We never see your card details."}
       </p>
       <div role="status">{message && <p className="mt-4 max-w-lg font-semibold">{message}</p>}</div>
-      {state === "ready" && props.secondsLeft !== undefined && <button className="link mt-6" onClick={release}>Let this room go and start again</button>}
+      {state === "ready" && props.secondsLeft !== undefined && <button className="link mt-6" onClick={release}>Go back and change the booking</button>}
     </div>
   );
 }

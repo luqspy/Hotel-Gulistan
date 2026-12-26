@@ -4,6 +4,8 @@ import { bookingStates, type exportRows } from "./desk";
 import { hotel } from "./hotel";
 import { keptOf, refundOf } from "./refunds";
 import { printable } from "./request";
+import { plural } from "./format";
+import { roomNames } from "./rooms";
 
 type Row = Awaited<ReturnType<typeof exportRows>>[number];
 type Column = { header: string; width: number; value: (row: Row) => string | number | Date | null; format?: string };
@@ -19,7 +21,11 @@ const columns: Column[] = [
   { header: "Customer name", width: 24, value: (r) => r.booking.guestName },
   { header: "Email", width: 28, value: (r) => r.booking.email },
   { header: "Phone number", width: 17, value: (r) => r.booking.phone },
-  { header: "Room number", width: 13, value: (r) => r.room.number },
+  { header: "Room number", width: 18, value: (r) => r.rooms.map((l) => l.number).join(", ") },
+  { header: "Room type", width: 26, value: (r) => roomNames(r.rooms) },
+  { header: "Dining", width: 14, value: (r) => { const n = r.rooms.filter((l) => l.dining).length; return n ? plural(n, "room") : "No"; } },
+  { header: "Extra bedding", width: 14, value: (r) => { const n = r.rooms.filter((l) => l.bedding).length; return n ? plural(n, "room") : "No"; } },
+  { header: "Guests", width: 9, value: (r) => r.booking.guests || null },
   { header: "Check-in date", width: 14, value: (r) => day(r.booking.checkIn), format: DAY },
   { header: "Check-out date", width: 14, value: (r) => day(r.booking.checkOut), format: DAY },
   { header: "Number of nights", width: 16, value: (r) => nightsBetween(r.booking.checkIn, r.booking.checkOut) },

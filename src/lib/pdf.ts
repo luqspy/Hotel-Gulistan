@@ -5,6 +5,8 @@ import { formatDate, nightsBetween } from "./dates";
 import { plural } from "./format";
 import { brand, hotel } from "./hotel";
 import { refundOf } from "./refunds";
+import { nightTotal } from "./pricing";
+import { roomDetails, roomNames } from "./rooms";
 import { methods, paymentStatus } from "./status";
 
 // PDFKit's built-in Helvetica covers Western European letters only and has no ₹, hence INR.
@@ -35,13 +37,15 @@ function page(title: string, info: Row[], sections: { heading: string; rows: Row
     doc.fill(brand.ink).font("Helvetica-Bold").fontSize(20).text(title, LEFT, 136);
     let y = doc.y + 12;
 
+    // Six rooms still fit on the page.
+    const gap = info.length + sections.reduce((n, x) => n + x.rows.length, 0) > 15 ? 3.5 : 6;
     const row = ([label, value, bold]: Row) => {
-      doc.fontSize(10.5).fill(brand.muted).font("Helvetica").text(label, LEFT, y, { width: 190 });
+      doc.fontSize(10.5).fill(brand.muted).font("Helvetica").text(label, LEFT, y, { width: 270 });
       const below = doc.y;
-      doc.fill(brand.ink).font(bold ? "Helvetica-Bold" : "Helvetica").text(value, LEFT + 200, y, { width: RIGHT - LEFT - 200, align: "right" });
-      y = Math.max(below, doc.y) + 6;
+      doc.fill(brand.ink).font(bold ? "Helvetica-Bold" : "Helvetica").text(value, LEFT + 280, y, { width: RIGHT - LEFT - 280, align: "right" });
+      y = Math.max(below, doc.y) + gap;
       doc.moveTo(LEFT, y).lineTo(RIGHT, y).lineWidth(0.6).stroke(brand.line);
-      y += 7;
+      y += gap + 1;
     };
 
     info.forEach(row);
@@ -63,7 +67,20 @@ function guest({ booking: b }: BookingDetails): Row[] {
   return [...name, ...(b.email ? [["Email", b.email] as Row] : []), ...(b.phone ? [["Phone", b.phone] as Row] : [])];
 }
 
-const roomName = ({ room }: BookingDetails) => (printable(room.name) ? `${room.number}, ${room.name}` : room.number);
+const inFont = (name: string) => (printable(name) ? name : "Room");
+const roomName = ({ rooms }: BookingDetails) => roomNames(rooms.map((r) => ({ name: inFont(r.name) }))).replaceAll("×", "x");
+
+/** Same rooms with the same extras share a line. Staff bookings have one price for everything, so theirs show no amounts. */
+function roomRows({ rooms, booking: b }: BookingDetails): Row[] {
+  const nights = nightsBetween(b.checkIn, b.checkOut);
+  const groups = new Map<string, { n: number; paise: number }>();
+  for (const r of rooms) {
+    const label = [inFont(r.name), roomDetails(r)].filter(Boolean).join(", ");
+    const group = groups.get(label) ?? { n: 0, paise: 0 };
+    groups.set(label, { n: group.n + 1, paise: group.paise + nightTotal(r) * nights });
+  }
+  return [...groups].map(([label, { n, paise }]) => [n > 1 ? `${n} x ${label}` : label, paise ? money(paise) : ""]);
+}
 
 /** Only for a confirmed booking, so the PDF can't exist without a verified payment behind it. */
 export async function confirmationPdf(d: BookingDetails) {
@@ -76,12 +93,12 @@ export async function confirmationPdf(d: BookingDetails) {
     [
       {
         heading: "Your stay",
-        rows: [["Room", roomName(d), true], ["Check-in", formatDate(b.checkIn)], ["Check-out", formatDate(b.checkOut)], ["Nights", String(nights)], ["Guests", String(b.guests)]],
+        rows: [["Check-in", formatDate(b.checkIn)], ["Check-out", formatDate(b.checkOut)], ["Nights", String(nights)], ["Guests", String(b.guests)]],
       },
       {
-        heading: "Price",
+        heading: `Price for ${plural(nights, "night")}`,
         rows: [
-          [`${plural(nights, "night")} at ${money(Math.round(b.subtotalPaise / nights))}`, money(b.subtotalPaise)],
+          ...roomRows(d),
           ...(b.discountPaise ? [[`Coupon ${b.couponCode}`, `- ${money(b.discountPaise)}`] as Row] : []),
           ["Total, taxes included", money(b.totalPaise), true],
           ["Paid", money(paidPaise)],
@@ -126,7 +143,7 @@ export async function receiptPdf(d: BookingDetails, payment: Payment) {
       {
         heading: "Booking",
         rows: [
-          ["Booking reference", b.reference], ["Room", roomName(d)], ["Stay", `${formatDate(b.checkIn)} to ${formatDate(b.checkOut)}`],
+          ["Booking reference", b.reference], ["Rooms", roomName(d)], ["Stay", `${formatDate(b.checkIn)} to ${formatDate(b.checkOut)}`],
           ["Booking total, taxes included", money(b.totalPaise)],
           ...(kept ? [["Left to pay after this payment", money(Math.max(0, b.totalPaise - soFar))] as Row] : []),
         ],

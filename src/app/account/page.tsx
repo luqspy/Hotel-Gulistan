@@ -7,6 +7,7 @@ import { bookingsOf, paidSoFar } from "@/lib/bookings";
 import { currentCustomer } from "@/lib/customer";
 import { formatDate, today } from "@/lib/dates";
 import { plural, rupees } from "@/lib/format";
+import { roomNames } from "@/lib/rooms";
 import { paymentStatus } from "@/lib/status";
 import { signOut } from "./actions";
 
@@ -21,13 +22,13 @@ function List({ title, rows }: { title: string; rows: Row[] }) {
     <section className="mt-10">
       <h2 className="text-2xl">{title}</h2>
       <ul className="mt-3 divide-y divide-line border-y border-line">
-        {rows.map(({ booking: b, room, payments }) => {
+        {rows.map(({ booking: b, rooms, payments }) => {
           const balance = b.status === "confirmed" ? b.totalPaise - paidSoFar(payments) : 0;
           return (
             <li key={b.id} className="grid gap-x-8 gap-y-3 py-6 sm:grid-cols-[1.4fr_1fr_auto] sm:items-center">
               <div>
                 <h3 className="text-xl">{formatDate(b.checkIn)} to {formatDate(b.checkOut)}</h3>
-                <p className="mt-1">Room {room.number}, {room.name}, {plural(b.guests, "guest")}</p>
+                <p className="mt-1">{roomNames(rooms)}, {plural(b.guests, "guest")}</p>
                 <p className="text-muted">{b.reference}</p>
               </div>
               <p>

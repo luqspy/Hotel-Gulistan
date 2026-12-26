@@ -50,6 +50,13 @@
       "when": 1798159337393,
       "tag": "0006_lock_tables",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798288957571,
+      "tag": "0007_room_types",
+      "breakpoints": true
     }
   ]
 }

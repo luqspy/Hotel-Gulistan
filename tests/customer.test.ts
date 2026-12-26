@@ -1,6 +1,6 @@
 import { beforeAll, expect, test, vi } from "vitest";
 import { openLocal, type Db } from "@/db";
-import { rooms } from "@/db/schema";
+import { roomTypes } from "@/db/schema";
 import { addPayment, confirmPayment, createWebBooking } from "@/lib/bookings";
 import { createCode, createSession, customerFor, opensBooking, redeemCode } from "@/lib/customer";
 
@@ -14,8 +14,8 @@ const wrong = (code: string) => (code === "00000000" ? "11111111" : "00000000");
 
 beforeAll(async () => {
   db = await openLocal();
-  const [room] = await db.select().from(rooms).limit(1);
-  const book = (who: string, checkIn: string, checkOut: string) => createWebBooking(db, { roomId: room.id, checkIn, checkOut, guests: 1, guestName: "Guest", email: who, plan: "full", expectedPaise: room.pricePaise }, now);
+  const [room] = await db.select().from(roomTypes).orderBy(roomTypes.sort).limit(1);
+  const book = (who: string, checkIn: string, checkOut: string) => createWebBooking(db, { rooms: [{ typeId: room.id, adults: 1, children: 0, bedding: false, dining: false }], checkIn, checkOut, guestName: "Guest", email: who, plan: "full", expectedPaise: room.pricePaise }, now);
   const paid = await book(email, "2027-04-10", "2027-04-11");
   await addPayment(db, paid.id, { kind: "full", amountPaise: paid.totalPaise, orderId: "paid" });
   await confirmPayment(db, "paid", "pay_1", now);
@@ -43,8 +43,8 @@ test("five wrong guesses kill the code, and a new code replaces the old one", as
 });
 
 test("sessions end, and a single-booking session opens nothing else", async () => {
-  const [room] = await db.select().from(rooms).limit(1);
-  const booking = await createWebBooking(db, { roomId: room.id, checkIn: "2027-03-10", checkOut: "2027-03-11", guests: 1, guestName: "Guest", email, plan: "full", expectedPaise: room.pricePaise }, now);
+  const [room] = await db.select().from(roomTypes).orderBy(roomTypes.sort).limit(1);
+  const booking = await createWebBooking(db, { rooms: [{ typeId: room.id, adults: 1, children: 0, bedding: false, dining: false }], checkIn: "2027-03-10", checkOut: "2027-03-11", guestName: "Guest", email, plan: "full", expectedPaise: room.pricePaise }, now);
   const full = await createSession(db, booking.customerId!, null, now);
   expect((await customerFor(db, full, now))?.email).toBe(email);
   expect(await customerFor(db, full, later(8 * 24 * 60))).toBeNull();

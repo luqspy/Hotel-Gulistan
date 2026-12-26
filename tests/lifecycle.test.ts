@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
 import { beforeAll, expect, test, vi } from "vitest";
 import { openLocal, type Db } from "@/db";
-import { rooms } from "@/db/schema";
+import { roomTypes } from "@/db/schema";
 import { addDays, today } from "@/lib/dates";
 import { signInCustomer } from "@/lib/customer";
 import { findByToken } from "@/lib/bookings";
@@ -63,10 +63,10 @@ test("reserve, pay the advance, get PDFs, pay the balance; nobody else can look"
   const guest: Jar = new Map();
   const stranger: Jar = new Map();
   as(guest);
-  const [room] = await db.select().from(rooms).limit(1);
+  const [room] = await db.select().from(roomTypes).orderBy(roomTypes.sort).limit(1);
   const checkIn = addDays(today(), 30);
   const made = await book(post({
-    roomId: room.id, checkIn, checkOut: addDays(checkIn, 1), guests: 2, guestName: "Asha Bhat", email: "Asha@Example.com",
+    rooms: [{ typeId: room.id, adults: 2, children: 0, bedding: false, dining: false }], checkIn, checkOut: addDays(checkIn, 1), guestName: "Asha Bhat", email: "Asha@Example.com",
     phone: "9999999999", plan: "advance", expectedPaise: room.pricePaise,
   }));
   expect(made.status).toBe(201);
@@ -118,10 +118,10 @@ test("a program can't hold a room, and a fault at Cloudflare doesn't stop guests
   as(new Map());
   vi.stubEnv("TURNSTILE_SITE_KEY", "robot-site");
   vi.stubEnv("TURNSTILE_SECRET_KEY", "robot-secret");
-  const [room] = await db.select().from(rooms).limit(1);
+  const [room] = await db.select().from(roomTypes).orderBy(roomTypes.sort).limit(1);
   const before = orders.size;
   const attempt = (days: number, robotAnswer?: string) => book(post({
-    roomId: room.id, checkIn: addDays(today(), days), checkOut: addDays(today(), days + 1), guests: 1, guestName: "Asha Bhat", email: "asha@example.com",
+    rooms: [{ typeId: room.id, adults: 1, children: 0, bedding: false, dining: false }], checkIn: addDays(today(), days), checkOut: addDays(today(), days + 1), guestName: "Asha Bhat", email: "asha@example.com",
     phone: "9999999999", plan: "advance", expectedPaise: room.pricePaise, robotAnswer,
   }));
   for (const answer of [undefined, "made up", "x".repeat(3000)]) expect((await attempt(50, answer)).status).toBe(403);

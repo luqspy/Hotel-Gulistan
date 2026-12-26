@@ -1,11 +1,13 @@
 import { and, desc, eq } from "drizzle-orm";
 import { beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { openLocal, type Db } from "@/db";
-import { auditLog, bookings, coupons, customers, payments, rooms, staff, staffSessions, type Room } from "@/db/schema";
+import { auditLog, bookedRooms, bookings, coupons, customers, payments, rooms, roomTypes, staff, staffSessions, type Room } from "@/db/schema";
 import * as accounts from "@/app/staff/account-actions";
 import * as desk from "@/app/staff/actions";
 import { GET as download } from "@/app/staff/export/route";
-import { createStaffBooking, findById, freeRooms } from "@/lib/bookings";
+import { GET as servePhoto } from "@/app/photos/[id]/route";
+import { cancelBooking, createStaffBooking, findById } from "@/lib/bookings";
+import { availability, freeRooms } from "@/lib/catalogue";
 import { addDays, today } from "@/lib/dates";
 import { exportRows, readFilters, searchBookings, snapshot, trends } from "@/lib/desk";
 import { keptOf } from "@/lib/refunds";
@@ -67,9 +69,10 @@ beforeEach(() => { browser.ip += 1; browser.refuse = false; });
 async function paidOnline(checkIn: number, status: "paid" | "refund_due" = "paid") {
   const [customer] = await db.insert(customers).values({ email: `g${checkIn}@example.com` }).returning();
   const [b] = await db.insert(bookings).values({
-    token: `t${checkIn}`, reference: `GUL-${checkIn}`, roomId: room.id, customerId: customer.id, checkIn: day(checkIn), checkOut: day(checkIn + 1), guests: 2,
+    token: `t${checkIn}`, reference: `GUL-${checkIn}`, customerId: customer.id, checkIn: day(checkIn), checkOut: day(checkIn + 1), guests: 2,
     guestName: "Web Guest", email: customer.email, phone: "+91 98765 43210", plan: "advance", subtotalPaise: 300000, totalPaise: 300000, status: "confirmed", source: "web", confirmedAt: new Date(),
   }).returning();
+  await db.insert(bookedRooms).values({ ...b, id: undefined, bookingId: b.id, roomId: room.id, typeId: room.typeId });
   const [p] = await db.insert(payments).values({ bookingId: b.id, kind: "advance", amountPaise: 90000, orderId: `o${checkIn}`, paymentId: `pay_${checkIn}`, status, paidAt: new Date() }).returning();
   return { booking: b, payment: p };
 }
@@ -144,8 +147,8 @@ test("a password reset beats a sign-in or a password change that was already und
 test("every action checks who is asking", async () => {
   const none = form({});
   const levels: [Role, ((s: desk.FormState, f: FormData) => Promise<desk.FormState>)[]][] = [
-    ["reception", [desk.cancel, desk.takePayment, desk.editDetails, desk.addBooking, accounts.changePassword]],
-    ["manager", [desk.refund, desk.removePayment, desk.closeRoom, desk.openRoom, desk.saveRoom, desk.saveCoupon, desk.deleteCoupon]],
+    ["reception", [desk.cancel, desk.takePayment, desk.editDetails, desk.changeRoom, desk.addBooking, accounts.changePassword]],
+    ["manager", [desk.refund, desk.removePayment, desk.closeRoom, desk.openRoom, desk.saveRoom, desk.removeRoom, desk.saveType, desk.removeType, desk.saveExtras, desk.addPhoto, desk.changePhoto, desk.saveCoupon, desk.deleteCoupon]],
     ["owner", [accounts.addStaff, accounts.updateStaff]],
   ];
   const order: Role[] = ["reception", "manager", "owner"];
@@ -261,12 +264,14 @@ test("a closed room can't be booked until it is opened, and isn't counted as a b
 
 test("the change record says what changed, and a refused change leaves no line", async () => {
   as("manager");
-  const values = { id: room.id, number: room.number, name: room.name, description: room.description, facilities: room.facilities.join("\n"), maxGuests: 2, photoSet: "lime", sort: 1, active: "on" };
-  await desk.saveRoom({}, form({ ...values, price: 3200 }));
-  expect(await latest()).toMatchObject({ action: "Changed room S1", detail: "price from ₹3,000 to ₹3,200" });
+  const [type] = await db.select().from(roomTypes).orderBy(roomTypes.sort);
+  const values = { id: type.id, name: type.name, description: type.description, beds: type.beds, facilities: type.facilities.join("\n"), adults: 2, children: 1, sort: 1, active: "on" };
+  await desk.saveType({}, form({ ...values, price: 3200 }));
+  expect(await latest()).toMatchObject({ action: "Changed room type Sample Deluxe", detail: "price from ₹3,000 to ₹3,200" });
   const lines = (await db.select().from(auditLog)).length;
-  await desk.saveRoom({}, form({ ...values, price: 3200 }));
-  expect((await desk.saveRoom({}, form({ ...values, number: "S2", price: 3200 }))).error).toMatch(/already a room/);
+  await desk.saveType({}, form({ ...values, price: 3200 }));
+  await desk.saveExtras({}, form({ dining: 1200, bedding: 800 })); // the same as before
+  expect((await desk.saveRoom({}, form({ id: room.id, number: "S2", typeId: type.id, active: "on" }))).error).toMatch(/already a room/);
   expect(await db.select().from(auditLog)).toHaveLength(lines);
 
   await desk.saveCoupon({}, form({ code: "winter", kind: "percent", value: 10, min: "", maxDiscount: "", expiresOn: "", usageLimit: "", perCustomerLimit: "", active: "on" }));
@@ -275,9 +280,57 @@ test("the change record says what changed, and a refused change leaves no line",
   expect((await latest()).action).toBe("Deleted coupon WINTER");
 });
 
+test("rooms, types, extras and photos can be managed, and nothing with a booking disappears", async () => {
+  as("manager");
+  expect((await desk.saveExtras({}, form({ dining: 1500, bedding: 900 }))).done).toBeTruthy();
+  expect(await latest()).toMatchObject({ detail: "dining from ₹1,200 to ₹1,500; extra bedding from ₹800 to ₹900" });
+  await desk.saveExtras({}, form({ dining: 1200, bedding: 800 }));
+
+  expect((await desk.saveType({}, form({ name: "Lake View!", description: "", beds: "", facilities: "", price: 5000, adults: 2, children: 1, sort: 9, active: "on" }))).done).toBeTruthy();
+  const [type] = await db.select().from(roomTypes).where(eq(roomTypes.slug, "lake-view"));
+  await desk.saveRoom({}, form({ number: "L1", typeId: type.id, active: "on" }));
+  const stay = { checkIn: day(90), checkOut: day(92) };
+  const lake = async () => (await availability(db, stay)).find((t) => t.id === type.id);
+  expect((await lake())!.left).toBe(1);
+
+  const { default: sharp } = await import("sharp");
+  const picture = await sharp({ create: { width: 3000, height: 1500, channels: 3, background: "#a8471d" } }).jpeg().withExif({ IFD0: { Copyright: "secret place" } }).toBuffer();
+  const upload = (data: Uint8Array, alt = "A room") => { const f = form({ id: type.id, alt }); f.set("photo", new File([new Uint8Array(data)], "a.jpg", { type: "image/jpeg" })); return desk.addPhoto({}, f); };
+  expect((await upload(Buffer.from("<svg xmlns='http://www.w3.org/2000/svg' onload='alert(1)'/>"))).error).toMatch(/isn't a photo/);
+  await upload(picture, "First");
+  await upload(picture, "Second");
+  let shown = (await lake())!.photos;
+  expect(shown.map((p) => [p.alt, p.width, p.height])).toEqual([["First", 2000, 1000], ["Second", 2000, 1000]]);
+  const served = await servePhoto(new Request("http://localhost"), { params: Promise.resolve({ id: shown[0].id }) });
+  const bytes = Buffer.from(await served.arrayBuffer());
+  expect([served.status, served.headers.get("Content-Type"), bytes.subarray(8, 12).toString(), bytes.includes("secret place")]).toEqual([200, "image/webp", "WEBP", false]);
+  expect((await servePhoto(new Request("http://localhost"), { params: Promise.resolve({ id: "x" }) })).status).toBe(404);
+  await desk.changePhoto({}, form({ id: shown[1].id, do: "first" }));
+  shown = (await lake())!.photos;
+  expect(shown.map((p) => p.alt)).toEqual(["Second", "First"]);
+  await desk.changePhoto({}, form({ id: shown[0].id, do: "delete" }));
+  expect((await lake())!.photos.map((p) => p.alt)).toEqual(["First"]);
+
+  // A room with a guest coming can't go. One without can, and its past stays on record.
+  const [room1] = await db.select().from(rooms).where(eq(rooms.number, "L1"));
+  const booking = await createStaffBooking(db, { roomIds: [room1.id], ...stay, guests: 1, guestName: "Lake guest", dining: true });
+  expect((await lake())!.left).toBe(0);
+  expect((await desk.removeType({}, form({ id: type.id }))).error).toMatch(/rooms/);
+  expect((await desk.removeRoom({}, form({ id: room1.id }))).error).toMatch(/has a booking/);
+  const line = (await findById(db, booking.id))!.rooms[0];
+  expect((await desk.changeRoom({}, form({ id: line.id, roomId: room.id }))).done).toBe("Moved.");
+  expect(await latest()).toMatchObject({ detail: "from L1 to S1", bookingId: booking.id });
+  expect((await desk.removeRoom({}, form({ id: room1.id }))).done).toBeTruthy();
+  expect((await desk.addBooking({}, form({ roomId: room1.id, guests: 1, guestName: "Nobody", phone: "", notes: "", total: "", ...stay }))).error).toMatch(/doesn't exist/);
+  expect((await desk.removeType({}, form({ id: type.id }))).done).toBeTruthy();
+  expect(await lake()).toBeUndefined();
+  expect((await findById(db, booking.id))!.rooms[0]).toMatchObject({ number: "S1", name: "Lake View!", dining: true });
+  await cancelBooking(db, booking.id, 0);
+});
+
 test("search and filters find the right bookings, and payment status matches the rest of the site", async () => {
-  await createStaffBooking(db, { roomId: room.id, checkIn: day(50), checkOut: day(51), guests: 1, guestName: "100% O'Brien", phone: "0194 555 0101" });
-  await createStaffBooking(db, { roomId: room.id, checkIn: day(52), checkOut: day(53), guests: 1, guestName: "Priced", totalPaise: 200000 });
+  await createStaffBooking(db, { roomIds: [room.id], checkIn: day(50), checkOut: day(51), guests: 1, guestName: "100% O'Brien", phone: "0194 555 0101" });
+  await createStaffBooking(db, { roomIds: [room.id], checkIn: day(52), checkOut: day(53), guests: 1, guestName: "Priced", totalPaise: 200000 });
   const { rows } = await searchBookings(db, {});
   for (const r of rows) expect(r.money, r.booking.reference).toBe(paymentStatus((await findById(db, r.booking.id))!));
   expect(new Set(rows.map((r) => r.money)).size).toBeGreaterThanOrEqual(4);
@@ -329,15 +382,15 @@ test("money kept at cancelling can be refunded later, and a lost answer reuses i
 });
 
 test("a hold that ran out shows as unpaid in time, not as waiting", async () => {
-  const [b] = await db.insert(bookings).values({ token: "old", reference: "GUL-OLD", roomId: room.id, checkIn: day(60), checkOut: day(61), guests: 1, guestName: "Gone", plan: "full", subtotalPaise: 100, totalPaise: 100, status: "held", source: "web", holdExpiresAt: new Date(Date.now() - 1000) }).returning();
+  const [b] = await db.insert(bookings).values({ token: "old", reference: "GUL-OLD", checkIn: day(60), checkOut: day(61), guests: 1, guestName: "Gone", plan: "full", subtotalPaise: 100, totalPaise: 100, status: "held", source: "web", holdExpiresAt: new Date(Date.now() - 1000) }).returning();
   expect((await searchBookings(db, { status: "expired" })).rows.map((r) => r.booking.id)).toEqual([b.id]);
   expect((await searchBookings(db, { status: "held" })).total).toBe(0);
 });
 
 test("dashboard rooms always add up, and money matches the payments", async () => {
-  const all = await db.select().from(rooms).orderBy(rooms.sort);
-  await createStaffBooking(db, { roomId: all[0].id, checkIn: day(-1), checkOut: day(1), guests: 1, guestName: "Here" });
-  await createStaffBooking(db, { roomId: all[1].id, checkIn: day(0), checkOut: day(2), guests: 1, guestName: "Arriving" });
+  const all = await db.select().from(rooms).where(eq(rooms.removed, false)).orderBy(rooms.sort);
+  await createStaffBooking(db, { roomIds: [all[0].id], checkIn: day(-1), checkOut: day(1), guests: 1, guestName: "Here" });
+  await createStaffBooking(db, { roomIds: [all[1].id], checkIn: day(0), checkOut: day(2), guests: 1, guestName: "Arriving" });
   await db.update(rooms).set({ active: false }).where(eq(rooms.id, all[2].id));
   const s = await snapshot(db);
   expect([s.rooms, s.available, s.occupied, s.reserved, s.closed]).toEqual([3, 0, 1, 1, 1]);
@@ -355,12 +408,14 @@ test("charts split stays between months and use Srinagar's dates", async () => {
   const [r] = await fresh.select().from(rooms).orderBy(rooms.sort);
   // 1 March 2027 in Srinagar, still 28 February in London.
   const now = new Date("2027-02-28T20:00:00Z");
-  const base = { roomId: r.id, guests: 1, guestName: "x", subtotalPaise: 100000, totalPaise: 100000, source: "web" as const, createdAt: now };
-  const [a] = await fresh.insert(bookings).values([
+  const base = { guests: 1, guestName: "x", subtotalPaise: 100000, totalPaise: 100000, source: "web" as const, createdAt: now };
+  const made = await fresh.insert(bookings).values([
     { ...base, token: "a", reference: "a", checkIn: "2027-01-30", checkOut: "2027-02-03", plan: "full", status: "confirmed" },
     { ...base, token: "b", reference: "b", checkIn: "2027-03-10", checkOut: "2027-03-11", plan: "advance", status: "cancelled", cancelledAt: now },
     { ...base, token: "c", reference: "c", checkIn: "2027-03-20", checkOut: "2027-03-21", plan: "full", status: "expired" },
   ]).returning();
+  await fresh.insert(bookedRooms).values(made.map((b) => ({ ...b, id: undefined, bookingId: b.id, roomId: r.id, typeId: r.typeId })));
+  const [a] = made;
   await fresh.insert(payments).values([
     { bookingId: a.id, kind: "full", amountPaise: 100000, orderId: "a", status: "paid", paidAt: now },
     { bookingId: a.id, kind: "full", amountPaise: 100000, orderId: "b", status: "refunded", paidAt: now },

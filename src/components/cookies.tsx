@@ -51,7 +51,7 @@ function Panel({ consent, asked }: { consent: Consent; asked: boolean }) {
           </p>
           {custom && (
             <div className="mt-4 grid gap-3">
-              <label className="flex gap-4"><input type="checkbox" checked disabled className="mt-1 size-5 shrink-0" /><span><strong>Needed cookies</strong><span className="block">Sign-in, your bookings and this choice. Always on.</span></span></label>
+              <label className="flex gap-4"><input type="checkbox" checked disabled className="mt-1 size-5 shrink-0" /><span><strong>Needed cookies</strong><span className="block">Sign-in, your cart, your bookings and this choice. Always on.</span></span></label>
               <label className="flex cursor-pointer gap-4"><input type="checkbox" checked={map} onChange={(e) => setMap(e.target.checked)} className="mt-1 size-5 shrink-0" /><span><strong>Google map</strong><span className="block">Google receives your internet address and may set cookies.</span></span></label>
             </div>
           )}

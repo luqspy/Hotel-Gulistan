@@ -1,27 +1,22 @@
 import type { Db } from "./index";
-import { rooms } from "./schema";
+import { rooms, roomTypes } from "./schema";
 
-/**
- * Sample rooms for development and tests, so there is something to book. The live database
- * never gets these: staff add the real rooms at /staff/rooms.
- */
+/** Sample rooms for development and tests, so there is something to book. The live database never gets these. */
 export async function seedSamples(db: Db) {
   if ((await db.select({ id: rooms.id }).from(rooms).limit(1)).length) return;
-  await db.insert(rooms).values([
+  const types = await db.insert(roomTypes).values([
     {
-      number: "S1", name: "Deluxe Balcony Room (sample)", pricePaise: 300000, maxGuests: 2, photoSet: "lime", sort: 1,
-      description: "A balcony to yourself, your own mini kitchen, and breakfast in the price.",
-      facilities: ["Private balcony", "Mini kitchen", "Breakfast included", "Attached bathroom"],
+      slug: "sample-deluxe", name: "Sample Deluxe", pricePaise: 300000, adults: 2, children: 1, sort: 1, beds: "One double bed",
+      description: "A balcony to yourself and your own mini kitchen.", facilities: ["Private balcony", "Mini kitchen", "Attached bathroom"],
     },
     {
-      number: "S2", name: "Heritage Comfort Room (sample)", pricePaise: 220000, maxGuests: 2, photoSet: "violet", sort: 2,
-      description: "A first-floor room, up and away from the lane.",
-      facilities: ["First floor", "Double bed", "Attached bathroom"],
+      slug: "sample-suite", name: "Sample Suite", pricePaise: 220000, adults: 2, children: 1, bedding: true, sort: 2, beds: "One double bed",
+      description: "A first-floor room, up and away from the lane.", facilities: ["First floor", "Attached bathroom"],
     },
     {
-      number: "S3", name: "Heritage Standard Room (sample)", pricePaise: 180000, maxGuests: 2, photoSet: "mint", sort: 3,
-      description: "The simple, good-value choice when you plan to be out all day.",
-      facilities: ["Ground floor", "Double bed", "Attached bathroom"],
+      slug: "sample-standard", name: "Sample Standard", pricePaise: 180000, adults: 2, children: 1, sort: 3, beds: "One double bed",
+      description: "The simple, good-value choice when you plan to be out all day.", facilities: ["Ground floor", "Attached bathroom"],
     },
-  ]);
+  ]).returning();
+  await db.insert(rooms).values(types.map((t, i) => ({ number: `S${i + 1}`, typeId: t.id, sort: i + 1 })));
 }

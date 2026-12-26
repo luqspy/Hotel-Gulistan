@@ -1,16 +1,18 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { Resend } from "resend";
 import type { Db } from "@/db";
-import { emails, type Booking, type Payment, type Room } from "@/db/schema";
+import { emails, type Booking, type Coupon, type Payment } from "@/db/schema";
 import { formatDate, nightsBetween } from "./dates";
 import { localMode, siteUrl } from "./env";
 import { plural, rupees } from "./format";
 import { brand, hotel } from "./hotel";
 import { refundOf } from "./refunds";
+import { roomDetails, roomNames, type RoomLine } from "./rooms";
 import { confirmationPdf, receiptPdf, receivedPayments } from "./pdf";
 
 type Kind = "confirmed" | "balance" | "refund_due" | "cancelled" | "refunded";
-type Details = { booking: Booking; room: Room; paidPaise: number };
+/** nextCoupon is what this booking earned for the next stay. */
+type Details = { booking: Booking; rooms: RoomLine[]; paidPaise: number; nextCoupon?: Coupon };
 type Letter = { subject: string; html: string; text: string };
 type Message = { subject: string; heading: string; intro: string };
 
@@ -23,21 +25,22 @@ function guestMessage(d: Details, kind: Kind, payment?: Payment): Message {
   const { booking: b } = d;
   const amount = payment ? rupees(payment.amountPaise) : "";
   const balance = balanceOf(d);
+  const room = d.rooms.length > 1 ? "rooms" : "room";
   switch (kind) {
     case "confirmed":
       return {
-        subject: balance ? `Your room is reserved: ${b.reference}` : `Your stay is booked: ${b.reference}`,
-        heading: balance ? "Your room is reserved" : "Your stay is booked",
-        intro: `Thank you, ${b.guestName}. We have your ${balance ? `advance of ${amount}` : "payment"} and the room is yours. ${balance ? `You can pay the remaining ${rupees(balance)} online from your booking page, or in cash on the day you arrive. ` : ""}Your confirmation and receipt are attached. Please arrive before ${hotel.latestArrival} and check out by ${hotel.checkOutBy}.`,
+        subject: balance ? `Your ${room} ${d.rooms.length > 1 ? "are" : "is"} reserved: ${b.reference}` : `Your stay is booked: ${b.reference}`,
+        heading: balance ? `Your ${room} ${d.rooms.length > 1 ? "are" : "is"} reserved` : "Your stay is booked",
+        intro: `Thank you, ${b.guestName}. We have your ${balance ? `advance of ${amount}` : "payment"} and the ${room} ${d.rooms.length > 1 ? "are" : "is"} yours. ${balance ? `You can pay the remaining ${rupees(balance)} online from your booking page, or in cash on the day you arrive. ` : ""}Your confirmation and receipt are attached. Please arrive before ${hotel.latestArrival} and check out by ${hotel.checkOutBy}.`,
       };
     case "balance":
-      return { subject: `Your stay is fully paid: ${b.reference}`, heading: "Your stay is fully paid", intro: `Thank you, ${b.guestName}. We have your ${amount}, and there is nothing left to pay for the room. Your updated confirmation and receipt are attached.` };
+      return { subject: `Your stay is fully paid: ${b.reference}`, heading: "Your stay is fully paid", intro: `Thank you, ${b.guestName}. We have your ${amount}, and there is nothing left to pay for the stay. Your updated confirmation and receipt are attached.` };
     case "refund_due":
       return b.status === "confirmed"
         ? { subject: `You paid twice: ${b.reference}`, heading: "You paid twice", intro: `${b.guestName}, we received an extra payment of ${amount}. Your booking is safe, and reception will refund the extra payment in full.` }
-        : { subject: `We couldn't confirm your room: ${b.reference}`, heading: "We couldn't confirm your room", intro: `Sorry, ${b.guestName}. Your payment of ${amount} reached us, but by then we could no longer keep the booking. You don't have a room for these dates. Reception will refund you in full. Call us if you'd like help finding another room.` };
+        : { subject: `We couldn't confirm your booking: ${b.reference}`, heading: "We couldn't confirm your booking", intro: `Sorry, ${b.guestName}. Your payment of ${amount} reached us, but by then we could no longer keep the booking. You don't have a booking for these dates. Reception will refund you in full. Call us if you'd like help finding another room.` };
     case "cancelled":
-      return { subject: `Your booking is cancelled: ${b.reference}`, heading: "Your booking is cancelled", intro: `${b.guestName}, your booking is cancelled. If a refund is due, we'll email you again when it's sent.` };
+      return { subject: `Your booking is cancelled: ${b.reference}`, heading: "Your booking is cancelled", intro: `${b.guestName}, your booking is cancelled. If a refund is due, we'll email you again when it's sent.${d.nextCoupon ? ` The coupon that came with it, ${d.nextCoupon.code}, no longer works.` : ""}` };
     case "refunded": {
       const part = refundOf(payment!) < payment!.amountPaise;
       const sum = part ? `${rupees(refundOf(payment!))} of your ${amount}` : `your ${amount}`;
@@ -53,7 +56,7 @@ function staffMessage(d: Details, kind: "confirmed" | "balance" | "refund_due", 
   const who = `${b.guestName} · ${b.phone ?? "no phone"} · ${b.email ?? "no email"}`;
   const notes = b.notes ? ` Guest's note: ${b.notes}` : "";
   if (kind === "confirmed") {
-    return { subject: `New booking ${b.reference}: ${formatDate(b.checkIn)}`, heading: balanceOf(d) ? "New reservation, advance paid" : "New booking, paid in full", intro: who + notes };
+    return { subject: `New booking ${b.reference}: ${roomNames(d.rooms)}, ${formatDate(b.checkIn)}`, heading: balanceOf(d) ? "New reservation, advance paid" : "New booking, paid in full", intro: who + notes };
   }
   if (kind === "balance") return { subject: `Balance paid: ${b.reference}`, heading: "Balance paid", intro: `${amount} received. ${who}` };
   return { subject: `Refund needed: ${b.reference}`, heading: "Refund needed", intro: `We owe this guest ${amount}. Open the staff page to refund them. ${who}` };
@@ -61,13 +64,14 @@ function staffMessage(d: Details, kind: "confirmed" | "balance" | "refund_due", 
 
 const moneyStatus = { confirmed: "", balance: "Paid in full", refund_due: "To be refunded", cancelled: "Cancelled", refunded: "Refunded" };
 
-function render(d: Details, kind: Kind, m: Message, link: { label: string; url: string }, payment?: Payment) {
-  const { booking: b, room } = d;
+function render(d: Details, kind: Kind, m: Message, link: { label: string; url: string }, payment: Payment | undefined, forStaff: boolean) {
+  const { booking: b, rooms, nextCoupon } = d;
   const balance = balanceOf(d);
   const rows: [string, string][] = [
     ["Booking reference", b.reference],
     ["Guest", b.guestName],
-    ["Room", `${room.number}, ${room.name}`],
+    // Only staff see the numbers on the doors.
+    ...rooms.map((r, i): [string, string] => [rooms.length > 1 ? `Room ${i + 1}` : "Room", [forStaff ? `${r.number} ${r.name}` : r.name, roomDetails(r)].filter(Boolean).join(", ")]),
     ["Check-in", formatDate(b.checkIn)],
     ["Check-out", `${formatDate(b.checkOut)} (${plural(nightsBetween(b.checkIn, b.checkOut), "night")})`],
     ["Guests", String(b.guests)],
@@ -76,6 +80,7 @@ function render(d: Details, kind: Kind, m: Message, link: { label: string; url: 
     ...(b.status === "confirmed" ? [["Paid", rupees(d.paidPaise)] as [string, string]] : []),
     ...(b.status === "confirmed" ? [["Still to pay", rupees(balance)] as [string, string]] : []),
     ["Payment status", (kind === "refunded" && refundOf(payment!) < payment!.amountPaise ? "Part refunded" : moneyStatus[kind]) || (balance ? "Advance paid" : "Paid in full")],
+    ...(kind === "confirmed" && nextCoupon && !forStaff ? [[`${nextCoupon.value}% off your next stay`, `${nextCoupon.code}, use it by ${formatDate(nextCoupon.expiresOn!)}`] as [string, string]] : []),
     ...(payment?.paymentId ? [["Transaction reference", payment.paymentId] as [string, string]] : []),
   ];
   return layout(m, rows, link);
@@ -109,12 +114,12 @@ export async function queueEmails(tx: Pick<Db, "insert">, d: Details, kind: Kind
   const rows: (typeof emails.$inferInsert)[] = [];
   if (b.email) {
     const link = { label: "View your booking", url: `${siteUrl()}/booking/${b.token}` };
-    rows.push({ bookingId: b.id, kind: `guest-${name}`, recipient: b.email, ...render(d, kind, guestMessage(d, kind, payment), link, payment) });
+    rows.push({ bookingId: b.id, kind: `guest-${name}`, recipient: b.email, ...render(d, kind, guestMessage(d, kind, payment), link, payment, false) });
   }
   const staff = process.env.HOTEL_EMAIL;
   if (staff && kind !== "cancelled" && kind !== "refunded") {
     const link = { label: "Open booking", url: `${siteUrl()}/staff/bookings/${b.id}` };
-    rows.push({ bookingId: b.id, kind: `staff-${name}`, recipient: staff, ...render(d, kind, staffMessage(d, kind, payment), link, payment) });
+    rows.push({ bookingId: b.id, kind: `staff-${name}`, recipient: staff, ...render(d, kind, staffMessage(d, kind, payment), link, payment, true) });
   }
   if (rows.length) await tx.insert(emails).values(rows).onConflictDoNothing();
 }

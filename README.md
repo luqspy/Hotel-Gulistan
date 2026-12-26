@@ -1,6 +1,6 @@
 # Hotel Gulistan
 
-Website for Hotel Gulistan, Dalgate, Srinagar. Guests check dates, pick a numbered room, pay in
+Website for Hotel Gulistan, Dalgate, Srinagar. Guests check dates, add one or more types of room to a cart, pay in
 full or reserve with 30%, and get a confirmation email. Staff run the hotel side at `/staff`.
 
 | Part | Choice |
@@ -27,7 +27,7 @@ Copy `.env.example` to `.env.local` first if you don't have one, and fill in
 and saves emails and their PDFs as files in `.data/outbox/`. Nothing can be paid until you add
 Razorpay test keys (`rzp_test_...`), which are free and move no real money. It starts with three sample rooms, S1 to S3, which are never
 added to a live database. The local database is `.data/db/`. To use the hotel's own rooms instead, stop the site
-and run `npm run db:rooms`. Their photos come from `Room/`, through `npm run photos`; that folder is kept out of Git.
+and run `npm run db:rooms`. Their first photos come from `Room/`, through `npm run photos`; that folder is kept out of Git.
 
 Checks: `npm test`, `npm run lint`, `npm run typecheck`, `npm run build`.
 
@@ -88,8 +88,13 @@ Anything added later, such as visitor statistics, must be added there too.
 
 ## How booking works
 
-- Each room is one row, and a booking is for one room. Postgres itself refuses two held or confirmed bookings
-  for the same room and night (`drizzle/0001_no_overlap.sql`).
+- Guests choose a room type; the site picks the numbered room, which only staff see. A booking has one row in
+  `booked_rooms` for each room, with its people, dining, bedding and prices. Postgres itself refuses two held or
+  confirmed bookings for the same room and night (`drizzle/0007_room_types.sql`).
+- The cart is a cookie with room types and dates only. Nothing is held until the guest continues to payment.
+- Room photos are kept in the database and served from `/photos/<id>`, so staff can change them without a new release.
+- A paid website booking earns a coupon for the next stay (`NEXT_STAY` in `src/lib/hotel.ts`), for that guest only.
+  Cancelling the booking switches it off.
 - Starting a payment holds the room for 15 minutes. The price is always worked out on the server.
 - Book now takes the full total. Reserve now takes 30% of the total after any coupon; the guest pays the rest
   from their booking page.
@@ -126,7 +131,7 @@ Anything added later, such as visitor statistics, must be added there too.
 ## Where things are
 
 - `src/lib/hotel.ts`: phone numbers, address, hold time
-- `src/lib/rooms.ts`: room photo sets
+- `/staff/rooms`: room types, rooms, photos, and the prices of rooms, dining and extra bedding
 - `src/lib/pricing.ts`: the 30% rule and discounts
 - `src/lib/bookings.ts`: availability, holds, confirmation, cancellation
 - `src/lib/staff.ts`: staff roles, passwords, sessions and the change record

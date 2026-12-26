@@ -30,7 +30,7 @@ export default async function Availability({ searchParams }: PageProps<"/staff/a
           <tbody>
             {rooms.map(({ room, nights }) => (
               <tr key={room.id} className="border-t border-line">
-                <th scope="row" className="sticky left-0 z-10 bg-ivory p-2 text-left font-semibold">{room.number}{!room.active && <span className="block font-normal text-muted">Not on website</span>}</th>
+                <th scope="row" className="sticky left-0 z-10 bg-ivory p-2 text-left font-semibold">{room.number}<span className="block font-normal text-muted">{room.name}</span>{!room.active && <span className="block font-normal text-muted">Not on website</span>}</th>
                 {nights.map((stay, i) => {
                   const date = dates[i];
                   if (!stay) {

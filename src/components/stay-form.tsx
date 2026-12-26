@@ -6,50 +6,44 @@ import { addDays } from "@/lib/dates";
 import { MAX_DAYS_AHEAD } from "@/lib/hotel";
 import type { Stay } from "@/lib/stay-params";
 
-type Props = { today: string; stay?: Stay; action?: string; maxGuests?: number; className?: string; children?: React.ReactNode };
+/** Check-in and check-out. Moving check-in past check-out moves check-out too. */
+export function StayDates({ today, stay, onChange }: { today: string; stay: Stay; onChange: (stay: Stay) => void }) {
+  return (
+    <>
+      <label className="font-semibold">
+        Check-in
+        <input
+          className="field mt-1 font-normal" type="date" name="checkIn" required min={today} max={addDays(today, MAX_DAYS_AHEAD)} value={stay.checkIn}
+          onChange={(e) => { const checkIn = e.target.value; onChange({ checkIn, checkOut: checkIn && checkIn >= stay.checkOut ? addDays(checkIn, 1) : stay.checkOut }); }}
+        />
+      </label>
+      <label className="font-semibold">
+        Check-out
+        <input
+          className="field mt-1 font-normal" type="date" name="checkOut" required min={addDays(stay.checkIn || today, 1)} value={stay.checkOut}
+          onChange={(e) => onChange({ ...stay, checkOut: e.target.value })}
+        />
+      </label>
+    </>
+  );
+}
 
-/** A plain GET form, so it also works before JavaScript loads. Children replace the search button. */
-export function StayForm({ today, stay, action = "/rooms", maxGuests = 20, className = "lg:grid-cols-[1.3fr_1.3fr_0.7fr_auto]", children }: Props) {
-  const [checkIn, setCheckIn] = useState(stay?.checkIn ?? today);
-  const [checkOut, setCheckOut] = useState(stay?.checkOut ?? addDays(today, 1));
-
+/** A plain GET form, so it also works before JavaScript loads. */
+export function StayForm({ today, stay: start, action, className = "" }: { today: string; stay: Stay; action: string; className?: string }) {
+  const [stay, setStay] = useState(start);
   const router = useRouter();
   const [loading, load] = useTransition();
 
   /** Same address the plain form would open, but without reloading the whole site. */
   function open(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const { submitter } = event.nativeEvent as SubmitEvent;
-    const query = new URLSearchParams([...new FormData(event.currentTarget, submitter)].map(([k, v]) => [k, String(v)]));
-    load(() => router.push(`${action}?${query}`));
+    load(() => router.push(`${action}?${new URLSearchParams(stay)}`, { scroll: false }));
   }
 
   return (
-    <form action={action} onSubmit={children ? open : undefined} aria-busy={loading} className={`grid aria-busy:opacity-60 grid-cols-2 items-end gap-x-4 gap-y-3 ${className}`}>
-      <label className="font-semibold">
-        Check-in
-        <input
-          className="field mt-1 font-normal" type="date" name="checkIn" required
-          min={today} max={addDays(today, MAX_DAYS_AHEAD)} value={checkIn}
-          onChange={(e) => {
-            const next = e.target.value;
-            setCheckIn(next);
-            if (next && next >= checkOut) setCheckOut(addDays(next, 1));
-          }}
-        />
-      </label>
-      <label className="font-semibold">
-        Check-out
-        <input
-          className="field mt-1 font-normal" type="date" name="checkOut" required
-          min={addDays(checkIn || today, 1)} value={checkOut} onChange={(e) => setCheckOut(e.target.value)}
-        />
-      </label>
-      <label className={`font-semibold ${children ? "col-span-full" : ""}`}>
-        Guests
-        <input className="field mt-1 font-normal" type="number" name="guests" min={1} max={maxGuests} required defaultValue={Math.min(stay?.guests ?? 2, maxGuests)} />
-      </label>
-      {children ?? <button className="btn">Search{" "}<span className="hidden sm:inline">availability</span></button>}
+    <form action={action} onSubmit={open} aria-busy={loading} className={`grid grid-cols-2 items-end gap-x-4 gap-y-3 aria-busy:opacity-60 ${className}`}>
+      <StayDates today={today} stay={stay} onChange={setStay} />
+      <button className="btn max-lg:col-span-full">{loading ? "Checking…" : "Check dates"}</button>
     </form>
   );
 }

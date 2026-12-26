@@ -2,6 +2,7 @@ import Link from "next/link";
 import { hotel, links } from "@/lib/hotel";
 import { policies } from "@/lib/policies";
 import { PageLink } from "./shikara-page-transition";
+import { CartLink } from "./cart";
 import { CookieBanner, CookieSettings } from "./cookies";
 import { HomeHeader } from "./home-header";
 import { Logo } from "./logo";
@@ -23,9 +24,10 @@ function Bar({ home }: { home?: boolean }) {
           </nav>
         </div>
         <Logo />
-        <div className="flex items-center justify-end gap-8 self-stretch font-semibold">
-          <Link href="/account" className={`tap whitespace-nowrap max-lg:hidden ${home ? "lg:mr-10" : ""}`}>My bookings</Link>
-          {!home && <Link href="/rooms" className="btn gap-0 self-stretch rounded-none px-5 after:hidden lg:px-9">Book<span className="sr-only sm:not-sr-only">&nbsp;a room</span></Link>}
+        <div className="flex items-center justify-end gap-4 self-stretch lg:gap-8 font-semibold">
+          <Link href="/account" className="tap whitespace-nowrap max-lg:hidden">My bookings</Link>
+          <CartLink className={`tap whitespace-nowrap ${home ? "mr-5 lg:mr-10" : "max-[359px]:mr-3"}`} />
+          {!home && <Link href="/rooms" className="btn gap-0 self-stretch rounded-none px-5 after:hidden max-[359px]:hidden lg:px-9">Book<span className="sr-only sm:not-sr-only">&nbsp;a room</span></Link>}
         </div>
       </div>
     </>

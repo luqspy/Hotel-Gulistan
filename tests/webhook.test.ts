@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto";
 import { beforeAll, expect, test, vi } from "vitest";
 import { POST } from "@/app/api/payments/webhook/route";
 import { openLocal, type Db } from "@/db";
-import { rooms } from "@/db/schema";
+import { roomTypes } from "@/db/schema";
 import { addPayment, cancelBooking, claimRefund, createWebBooking, findByToken, finishRefund } from "@/lib/bookings";
 
 // Sending is tested elsewhere; here it would write files to .data/outbox.
@@ -17,9 +17,9 @@ beforeAll(async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   db = await openLocal();
   (globalThis as unknown as { gulistanDb: Promise<Db> }).gulistanDb = Promise.resolve(db);
-  const [room] = await db.select().from(rooms).limit(1);
+  const [room] = await db.select().from(roomTypes).orderBy(roomTypes.sort).limit(1);
   const booking = await createWebBooking(db, {
-    roomId: room.id, checkIn: "2027-03-10", checkOut: "2027-03-11", guests: 1, guestName: "Webhook test",
+    rooms: [{ typeId: room.id, adults: 1, children: 0, bedding: false, dining: false }], checkIn: "2027-03-10", checkOut: "2027-03-11", guestName: "Webhook test",
     email: "guest@example.com", plan: "advance", expectedPaise: room.pricePaise,
   });
   token = booking.token;

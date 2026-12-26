@@ -21,7 +21,9 @@ const policy = [
 ].join("; ");
 
 const config: NextConfig = {
-  serverExternalPackages: ["@electric-sql/pglite", "pdfkit"],
+  serverExternalPackages: ["@electric-sql/pglite", "pdfkit", "sharp"],
+  // Room photos are made smaller in the browser first, but may still be over the usual 1 MB.
+  experimental: { serverActions: { bodySizeLimit: "4mb" } },
   poweredByHeader: false,
   images: { formats: ["image/avif", "image/webp"] },
   async redirects() {

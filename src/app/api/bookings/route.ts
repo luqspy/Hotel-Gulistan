@@ -6,14 +6,13 @@ import { stayProblem } from "@/lib/dates";
 import { HOLD_MINUTES } from "@/lib/hotel";
 import { createOrder, paymentsReady } from "@/lib/payments";
 import { allow } from "@/lib/rate-limit";
-import { fromAnotherSite, printable, readJson } from "@/lib/request";
+import { fromAnotherSite, printable, readJson, RoomsInput } from "@/lib/request";
 import { isPerson } from "@/lib/robot-check";
 
 const Input = z.object({
-  roomId: z.uuid(),
+  rooms: RoomsInput,
   checkIn: z.string(),
   checkOut: z.string(),
-  guests: z.number().int().min(1).max(30),
   guestName: z.string().transform(printable).pipe(z.string().trim().min(2, "Enter your full name.").max(100)),
   email: z.email("Enter a valid email address.").max(200),
   phone: z
@@ -45,7 +44,7 @@ export async function POST(request: Request) {
   if (!(await allow(db, "book", 8, 60))) return fail(tooMany, 429);
   if (!(await isPerson(parsed.data.robotAnswer))) return fail("We couldn't confirm that you're a person. Please try the check again, or call reception to book.", 403);
   // How many rooms one visitor can keep on hold at once, since a hold lasts 15 minutes.
-  if (!(await allow(db, "hold", 4, HOLD_MINUTES))) return fail(tooMany, 429);
+  if (!(await allow(db, "hold", 10, HOLD_MINUTES, undefined, undefined, parsed.data.rooms.length))) return fail(tooMany, 429);
 
   // Unpaid holds count towards a coupon's total, so one visitor may keep only a couple of them.
   if (parsed.data.couponCode?.trim() && !(await allow(db, "hold-coupon", 2, HOLD_MINUTES))) return fail("Too many attempts with a coupon. Please wait 15 minutes or call reception.", 429);

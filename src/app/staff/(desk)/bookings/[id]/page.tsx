@@ -7,12 +7,14 @@ import { getDb } from "@/db";
 import { auditLog, bookings, type Payment } from "@/db/schema";
 import { findById } from "@/lib/bookings";
 import { formatDate, nightsBetween } from "@/lib/dates";
-import { bookingStates } from "@/lib/desk";
+import { busyRooms } from "@/lib/catalogue";
+import { bookingStates, listRooms } from "@/lib/desk";
 import { formatMoment, plural, rupees } from "@/lib/format";
 import { REFUND_SHARES, refundOf, refundShare, shareOf } from "@/lib/refunds";
+import { roomDetails } from "@/lib/rooms";
 import { can, requireStaff } from "@/lib/staff";
 import { methods, paymentStatus } from "@/lib/status";
-import { cancel, editDetails, refund, removePayment, takePayment } from "../../../actions";
+import { cancel, changeRoom, editDetails, refund, removePayment, takePayment } from "../../../actions";
 
 const kinds = { full: "Full payment", advance: "Advance", balance: "Balance" };
 const said: Record<Payment["status"], string> = {
@@ -28,29 +30,35 @@ export default async function BookingPage({ params }: PageProps<"/staff/bookings
   const db = await getDb();
   const found = await findById(db, id.data);
   if (!found || found.booking.source === "closure") notFound();
-  const { booking: b, room, payments, paidPaise, balancePaise } = found;
+  const { booking: b, rooms, payments, paidPaise, balancePaise, nextCoupon } = found;
   const manager = can(me, "manager");
   const [history, [others]] = await Promise.all([
     db.select().from(auditLog).where(eq(auditLog.bookingId, b.id)).orderBy(desc(auditLog.at)).limit(50),
     b.customerId ? db.select({ n: count() }).from(bookings).where(and(eq(bookings.customerId, b.customerId), eq(bookings.status, "confirmed"), ne(bookings.id, b.id))) : [{ n: 0 }],
   ]);
   const nights = nightsBetween(b.checkIn, b.checkOut);
+  const [allRooms, busy] = b.status === "confirmed" ? await Promise.all([listRooms(db), busyRooms(db, b)]) : [[], new Set<string>()];
+  const spare = allRooms.filter((r) => !busy.has(r.id));
   const confirmed = b.status === "confirmed";
   const state = b.status === "held" && b.holdExpiresAt! <= new Date() ? "expired" : b.status;
   const rows: [string, React.ReactNode][] = [
-    ["Room", `${room.number}, ${room.name}`],
+    [rooms.length > 1 ? "Rooms" : "Room", <ul key="rooms">{rooms.map((r) => <li key={r.id}><strong>{r.number}</strong> {r.name}{roomDetails(r) && `, ${roomDetails(r)}`}</li>)}</ul>],
+    ["Dining", rooms.some((r) => r.dining) ? `Yes, ${rooms.filter((r) => r.dining).map((r) => r.number).join(", ")}` : b.source === "import" ? null : "No"],
     ["Check-in", formatDate(b.checkIn)],
     ["Check-out", `${formatDate(b.checkOut)} (${plural(nights, "night")})`],
-    ["Guests", b.guests],
+    ["Guests", b.guests || "Not recorded"],
     ["Phone", b.phone && <a className="link" href={`tel:${b.phone.replace(/[^\d+]/g, "")}`}>{b.phone}</a>],
     ["Email", b.email && <a className="link break-all" href={`mailto:${b.email}`}>{b.email}</a>],
     ["Other bookings", others.n > 0 && <Link className="link" href={`/staff/bookings?q=${encodeURIComponent(b.email ?? "")}`}>{others.n}</Link>],
     ["Notes", b.notes],
-    ["Booked", `${formatMoment(b.createdAt)}, ${b.source === "web" ? "on the website" : "by staff"}`],
+    ["Booked", b.source === "import" ? "Copied from the 2026 spreadsheet" : `${formatMoment(b.createdAt)}, ${b.source === "web" ? "on the website" : "by staff"}`],
+    ["Next-stay coupon", nextCoupon && `${nextCoupon.code}, ${nextCoupon.value}% off${nextCoupon.active ? `, until ${formatDate(nextCoupon.expiresOn!)}` : ", switched off"}`],
     ["Cancelled", b.cancelledAt && formatMoment(b.cancelledAt)],
   ];
   const money: [string, string, boolean?][] = [
-    ...(b.discountPaise ? [["Room price", rupees(b.subtotalPaise)], [`Coupon ${b.couponCode}`, `−${rupees(b.discountPaise)}`]] as [string, string][] : []),
+    ...(rooms.some((r) => r.roomPaise > 0) && b.source === "web" ? ([["Rooms", "roomPaise"], ["Extra bedding", "beddingPaise"], ["Dining", "diningPaise"]] as const)
+      .map(([label, key]) => [label, rooms.reduce((n, r) => n + r[key], 0) * nights] as const).filter(([, paise]) => paise > 0).map(([label, paise]) => [label, rupees(paise)] as [string, string]) : []),
+    ...(b.discountPaise ? [["Before discount", rupees(b.subtotalPaise)], [`Coupon ${b.couponCode}`, `−${rupees(b.discountPaise)}`]] as [string, string][] : []),
     ["Total", b.totalPaise ? rupees(b.totalPaise) : "No price recorded"],
     [payments.some((p) => p.status.startsWith("refund")) ? "Paid, less refunds" : "Paid", rupees(paidPaise)],
     ...(confirmed && b.totalPaise ? [["Still owed", rupees(balancePaise), true] as [string, string, boolean]] : []),
@@ -82,10 +90,22 @@ export default async function BookingPage({ params }: PageProps<"/staff/bookings
                 <Id value={b.id} />
                 <label className="font-semibold">Guest name<input className="field mt-1 font-normal" name="guestName" defaultValue={b.guestName} minLength={2} maxLength={100} required /></label>
                 <label className="font-semibold">Phone<input className="field mt-1 font-normal" type="tel" name="phone" defaultValue={b.phone ?? ""} maxLength={25} /></label>
-                <label className="font-semibold">Guests<input className="field mt-1 font-normal" type="number" name="guests" min={1} max={20} defaultValue={b.guests} required /></label>
+                <label className="font-semibold">Guests<input className="field mt-1 font-normal" type="number" name="guests" min={1} max={20} defaultValue={b.guests || undefined} required /></label>
                 <label className="font-semibold sm:col-span-2">Notes<textarea className="field mt-1 font-normal" name="notes" rows={3} maxLength={500} defaultValue={b.notes ?? ""} /></label>
-                <p className="text-muted sm:col-span-2">To change the dates or room, cancel this booking and add a new one.</p>
+                <p className="text-muted sm:col-span-2">To change the dates, dining or bedding, cancel this booking and add a new one.</p>
               </ActionForm>
+            </details>
+          )}
+          {confirmed && (
+            <details className="mt-2">
+              <summary className="link py-2">Move to another room</summary>
+              <p className="mt-2 text-muted">Only rooms free for the whole stay are listed. The price stays the same.</p>
+              {spare.length ? rooms.map((r) => (
+                <ActionForm key={r.roomId} action={changeRoom} submit="Move" className="mt-3 flex flex-wrap items-end gap-4">
+                  <Id value={r.id} />
+                  <label className="font-semibold">From {r.number} to<select className="field mt-1 font-normal" name="roomId">{spare.map((s) => <option key={s.id} value={s.id}>{s.number} · {s.name}</option>)}</select></label>
+                </ActionForm>
+              )) : <p className="mt-2 font-semibold">No other room is free for these dates.</p>}
             </details>
           )}
         </section>
@@ -142,7 +162,7 @@ export default async function BookingPage({ params }: PageProps<"/staff/bookings
       {confirmed && (
         <section className="mt-12 border-t border-line pt-8">
           <h2 className="text-2xl">Cancel this booking</h2>
-          <p className="mt-2 max-w-xl">The room goes back on sale{b.email ? " and the guest gets an email" : ""}. {paidPaise > 0 && `Cancelled now, the policy gives back ${back(rule)}${rule === 100 ? ", everything paid" : `, ${rule}% of what was paid`}.${manager ? "" : " Only a manager can send a refund."}`}</p>
+          <p className="mt-2 max-w-xl">{rooms.length > 1 ? "All the rooms go" : "The room goes"} back on sale{b.email ? " and the guest gets an email" : ""}. {paidPaise > 0 && `Cancelled now, the policy gives back ${back(rule)}${rule === 100 ? ", everything paid" : `, ${rule}% of what was paid`}.${manager ? "" : " Only a manager can send a refund."}`}</p>
           <div className="mt-4 flex flex-wrap gap-x-8 gap-y-3">
             {manager && paidPaise > 0 && shares.map((s) => <ActionForm key={s} action={cancel} plain submit={`Cancel and refund ${back(s)} (${shareName(s)})`} confirm={`Cancel ${b.guestName}'s booking and refund ${back(s)}? This can't be undone.`}><Id value={b.id} /><input type="hidden" name="share" value={s} /></ActionForm>)}
             <ActionForm action={cancel} plain submit={paidPaise > 0 ? "Cancel without refund" : "Cancel booking"} confirm={`Cancel ${b.guestName}'s booking${paidPaise > 0 ? " without a refund" : ""}? This can't be undone.`}><Id value={b.id} /></ActionForm>

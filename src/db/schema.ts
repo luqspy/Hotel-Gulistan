@@ -1,29 +1,80 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, date, index, integer, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { type AnyPgColumn, boolean, check, customType, date, index, integer, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 
 const at = (name: string) => timestamp(name, { withTimezone: true });
 
 // enableRLS() with no rules shuts out everyone but the database owner, which is how this site connects.
 // Hosts such as Supabase can also offer tables over the web, and guests' details must never be readable there.
 
-/** One row for each real room in the hotel. */
+/** What guests choose and pay for, such as "Deluxe". Its page is /rooms/<slug>. */
+export const roomTypes = pgTable(
+  "room_types",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    slug: text().notNull().unique(),
+    name: text().notNull(),
+    description: text().notNull().default(""),
+    /** Such as "One double bed". */
+    beds: text().notNull().default(""),
+    facilities: text().array().notNull().default(sql`'{}'::text[]`),
+    pricePaise: integer("price_paise").notNull(),
+    adults: integer().notNull(),
+    /** Children under 13 allowed on top of the adults. */
+    children: integer().notNull().default(0),
+    /** Whether one extra bedding, for one more person, can be added. */
+    bedding: boolean().notNull().default(false),
+    active: boolean().notNull().default(true),
+    /** Taken away by staff, but kept because old bookings point to it. */
+    removed: boolean().notNull().default(false),
+    sort: integer().notNull().default(0),
+  },
+  (t) => [check("room_types_price", sql`${t.pricePaise} > 0`), check("room_types_people", sql`${t.adults} > 0 and ${t.children} >= 0`)],
+).enableRLS();
+
+/** One row for each real room in the hotel. Guests never see the number. */
 export const rooms = pgTable(
   "rooms",
   {
     id: uuid().primaryKey().defaultRandom(),
-    /** The number on the door. Also the room's web address, /rooms/<number>. */
+    /** The number on the door. */
     number: text().notNull().unique(),
-    name: text().notNull(),
-    description: text().notNull().default(""),
-    facilities: text().array().notNull().default(sql`'{}'::text[]`),
-    pricePaise: integer("price_paise").notNull(),
-    maxGuests: integer("max_guests").notNull(),
-    /** A key of photoSets in src/lib/rooms.ts. */
-    photoSet: text("photo_set"),
+    typeId: uuid("type_id").notNull().references(() => roomTypes.id),
+    /** Whether the website may give this room to a guest. */
     active: boolean().notNull().default(true),
+    removed: boolean().notNull().default(false),
     sort: integer().notNull().default(0),
   },
-  (t) => [check("rooms_price", sql`${t.pricePaise} > 0`), check("rooms_guests", sql`${t.maxGuests} > 0`)],
+  (t) => [index("rooms_type").on(t.typeId)],
+).enableRLS();
+
+const bytes = customType<{ data: Buffer; driverData: Uint8Array }>({ dataType: () => "bytea", toDriver: (v) => v, fromDriver: (v) => Buffer.from(v) });
+
+/** Photos of a room type, already made small enough for the web. The first is the main one. */
+export const photos = pgTable(
+  "photos",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    typeId: uuid("type_id").notNull().references(() => roomTypes.id, { onDelete: "cascade" }),
+    /** What the photo shows, for people who can't see it. */
+    alt: text().notNull(),
+    data: bytes().notNull(),
+    width: integer().notNull(),
+    height: integer().notNull(),
+    sort: integer().notNull().default(0),
+  },
+  (t) => [index("photos_type").on(t.typeId)],
+).enableRLS();
+
+/** Prices that are the same for every room. Always exactly one row. */
+export const extras = pgTable(
+  "extras",
+  {
+    id: integer().primaryKey().default(1),
+    /** Both are for one room, one night. */
+    diningPaise: integer("dining_paise").notNull().default(120000),
+    beddingPaise: integer("bedding_paise").notNull().default(80000),
+  },
+  (t) => [check("extras_one", sql`${t.id} = 1`), check("extras_prices", sql`${t.diningPaise} > 0 and ${t.beddingPaise} > 0`)],
 ).enableRLS();
 
 export const customers = pgTable("customers", {
@@ -49,15 +100,15 @@ export const coupons = pgTable(
     usageLimit: integer("usage_limit"),
     perCustomerLimit: integer("per_customer_limit"),
     active: boolean().notNull().default(true),
+    /** Set on the coupon a guest gets for their next stay. Only they can use it, and cancelling that booking switches it off. */
+    customerId: uuid("customer_id").references(() => customers.id),
+    bookingId: uuid("booking_id").unique().references((): AnyPgColumn => bookings.id),
     createdAt: at("created_at").notNull().defaultNow(),
   },
   (t) => [check("coupons_value", sql`${t.value} > 0 and (${t.kind} <> 'percent' or ${t.value} <= 100)`)],
 ).enableRLS();
 
-/**
- * The migration `no_overlap` adds a rule Drizzle can't describe: Postgres itself refuses a
- * second held or confirmed booking for the same room on any of the same nights.
- */
+/** One stay and one payment, for one or more rooms: see bookedRooms. */
 export const bookings = pgTable(
   "bookings",
   {
@@ -65,10 +116,10 @@ export const bookings = pgTable(
     /** Unguessable; the guest's private link is /booking/<token>. */
     token: text().notNull().unique(),
     reference: text().notNull().unique(),
-    roomId: uuid("room_id").notNull().references(() => rooms.id),
     customerId: uuid("customer_id").references(() => customers.id),
     checkIn: date("check_in").notNull(),
     checkOut: date("check_out").notNull(),
+    /** Everyone, in all the rooms. */
     guests: integer().notNull(),
     guestName: text("guest_name").notNull(),
     email: text(),
@@ -83,8 +134,8 @@ export const bookings = pgTable(
     /** After the discount. */
     totalPaise: integer("total_paise").notNull(),
     status: text({ enum: ["held", "confirmed", "expired", "cancelled"] }).notNull(),
-    /** closure: a room shut for repairs. Kept here so the no_overlap rule covers it; guestName is the reason. */
-    source: text({ enum: ["web", "staff", "closure"] }).notNull(),
+    /** closure: a room shut for repairs. Kept here so the no_overlap rule covers it; guestName is the reason. import: copied from the hotel's 2026 spreadsheet. */
+    source: text({ enum: ["web", "staff", "closure", "import"] }).notNull(),
     holdExpiresAt: at("hold_expires_at"),
     createdAt: at("created_at").notNull().defaultNow(),
     confirmedAt: at("confirmed_at"),
@@ -95,6 +146,35 @@ export const bookings = pgTable(
     check("bookings_dates", sql`${t.checkOut} > ${t.checkIn}`),
     check("bookings_total", sql`${t.discountPaise} >= 0 and ${t.totalPaise} >= 0 and ${t.totalPaise} = ${t.subtotalPaise} - ${t.discountPaise}`),
   ],
+).enableRLS();
+
+/**
+ * The rooms in a booking, with what was chosen and charged for each. The migration `room_types` adds two things
+ * Drizzle can't describe. Postgres itself refuses a second held or confirmed booking for the same room on any of the
+ * same nights. For that rule the dates and status are copied here, and a trigger keeps them the same as the booking's.
+ */
+export const bookedRooms = pgTable(
+  "booked_rooms",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    bookingId: uuid("booking_id").notNull().references(() => bookings.id),
+    roomId: uuid("room_id").notNull().references(() => rooms.id),
+    /** The type the guest booked, even if staff move them to a better room. */
+    typeId: uuid("type_id").notNull().references(() => roomTypes.id),
+    /** Empty when staff only wrote down the total number of guests. */
+    adults: integer(),
+    children: integer(),
+    dining: boolean().notNull().default(false),
+    bedding: boolean().notNull().default(false),
+    /** Prices for one night when it was booked. 0 when staff agreed a price for the whole booking. */
+    roomPaise: integer("room_paise").notNull().default(0),
+    diningPaise: integer("dining_paise").notNull().default(0),
+    beddingPaise: integer("bedding_paise").notNull().default(0),
+    checkIn: date("check_in").notNull(),
+    checkOut: date("check_out").notNull(),
+    status: text({ enum: ["held", "confirmed", "expired", "cancelled"] }).notNull(),
+  },
+  (t) => [index("booked_rooms_booking").on(t.bookingId), check("booked_rooms_prices", sql`${t.roomPaise} >= 0 and ${t.diningPaise} >= 0 and ${t.beddingPaise} >= 0`)],
 ).enableRLS();
 
 /** Every payment order we open, whether or not it is ever paid. */
@@ -205,9 +285,12 @@ export const rateLimits = pgTable("rate_limits", {
   resetsAt: at("resets_at").notNull(),
 }).enableRLS();
 
+export type RoomType = typeof roomTypes.$inferSelect;
 export type Room = typeof rooms.$inferSelect;
+export type Extras = typeof extras.$inferSelect;
 export type Coupon = typeof coupons.$inferSelect;
 export type Booking = typeof bookings.$inferSelect;
+export type BookedRoom = typeof bookedRooms.$inferSelect;
 export type Customer = typeof customers.$inferSelect;
 export type Payment = typeof payments.$inferSelect;
 export type Staff = typeof staff.$inferSelect;
